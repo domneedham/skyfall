@@ -41,6 +41,8 @@ private final class Phone: @unchecked Sendable {
     }
 
     func send(_ message: PhoneMessage) { link.send(message) }
+    /// As the app ends a session.
+    func end() { link.close(with: PhoneMessage.stop) }
 
     func approve(_ question: RemoteQuestion, _ choice: Approval = .once, signing: Approval? = nil, key: P256.Signing.PrivateKey? = nil) throws {
         let signature = try (key ?? self.key).signature(for: question.signedBytes(signing ?? choice)).derRepresentation
@@ -210,6 +212,22 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(!late.isWelcome)
         // The new code works at once, on the same port.
         #expect(!(try await setup.phone()).isClosed)
+    }
+
+    @Test("Ending the session stops the request, the picture and the connection")
+    func endsSession() async throws {
+        let setup = try Setup()
+        let phone = try await setup.phone()
+        phone.send(.startVideo(maxWidth: 1000))
+        try await eventually("video") { setup.feeds.all.count == 1 }
+        _ = try await setup.question(phone, "click Search")
+        phone.end()
+        try await eventually("let go") { !setup.server.current.isConnected }
+        try await eventually("stopped") { setup.harness.session.snapshot.response == .cancelled }
+        #expect(setup.feeds.all[0].isStopped)
+        #expect(!setup.harness.postedAnything())
+        // Still paired: the same phone may come back.
+        #expect(!(try await setup.phone(key: phone.key)).isClosed)
     }
 
     @Test("Nothing works before the greeting")

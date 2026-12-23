@@ -9,6 +9,8 @@ import UserNotifications
 final class RemoteClient {
     enum Connection: Equatable {
         case off, connecting, connected
+        /// By the person, until they start again.
+        case ended
         /// Tries again by itself.
         case lost(String)
         /// Does not: the Mac said no.
@@ -27,6 +29,10 @@ final class RemoteClient {
     var notice: String?
     @ObservationIgnored let screen = VideoScreen()
 
+    /// Kept, so that opening the app again does not connect.
+    @ObservationIgnored private var isEnded = UserDefaults.standard.bool(forKey: "sessionEnded") {
+        didSet { UserDefaults.standard.set(isEnded, forKey: "sessionEnded") }
+    }
     @ObservationIgnored private var approver: Approver?
     @ObservationIgnored private var link: RemoteLink?
     @ObservationIgnored private var running: Task<Void, Never>?
@@ -55,6 +61,7 @@ final class RemoteClient {
         else { return }
         self.pairing = pairing
         self.approver = approver
+        if isEnded { connection = .ended }
     }
 
     // MARK: Pairing
@@ -68,6 +75,7 @@ final class RemoteClient {
                 return
             }
             self.approver = approver
+            isEnded = false
             pairing = new
             connect()
         } catch {
@@ -76,6 +84,7 @@ final class RemoteClient {
     }
 
     func unpair() {
+        isEnded = false
         disconnect()
         Keychain.write("pairing", nil)
         Keychain.write("approver", nil)
@@ -84,6 +93,33 @@ final class RemoteClient {
         status = RemoteStatus()
         screen.clear()
         Library.shared.clearHistory()
+    }
+
+    /// Stop what the Mac does, let go of it, and stay away until the person is back.
+    func endSession() {
+        let last = connection == .connected && status.isBusy ? link : nil
+        isEnded = true
+        // Closes once the message is out; `disconnect` would be too early.
+        if let last {
+            last.close(with: PhoneMessage.stop)
+            link = nil
+        }
+        disconnect()
+        connection = .ended
+        isAway = false
+        endBackground()
+        status = RemoteStatus()
+        pictureProblem = nil
+        screen.clear()
+    }
+
+    /// Face ID first: ending would keep nobody out otherwise.
+    func startSession() async {
+        guard isEnded else { return connect() }
+        guard let approver, (try? await approver.sign(Data("skyfall-session-1".utf8), reason: "Connect to your Mac.")) != nil
+        else { return }
+        isEnded = false
+        connect()
     }
 
     private func save(_ pairing: Pairing) -> Bool {
@@ -193,7 +229,7 @@ final class RemoteClient {
     // MARK: Connection
 
     func connect() {
-        guard running == nil, pairing != nil, approver != nil else { return }
+        guard running == nil, !isEnded, pairing != nil, approver != nil else { return }
         running = Task { [weak self] in
             var wait = 1.0
             while !Task.isCancelled {
@@ -218,7 +254,7 @@ final class RemoteClient {
         isInControl = false
         isUnlocked = false
         windows = []
-        connection = .off
+        connection = isEnded ? .ended : .off
     }
 
     func retry() {

@@ -80,7 +80,17 @@ struct ControlView: View {
             Button("Clear Recent Requests", systemImage: "clock.badge.xmark") { library.clearHistory() }
                 .disabled(library.history.isEmpty)
             Divider()
-            Button("Reconnect", systemImage: "arrow.clockwise") { client.retry() }
+            if client.connection == .ended {
+                Button("Connect", systemImage: "play.circle") { Task { await client.startSession() } }
+            } else {
+                Button("Reconnect", systemImage: "arrow.clockwise") { client.retry() }
+                Button("End Session", systemImage: "stop.circle") {
+                    dictation.cancel()
+                    isTyping = false
+                    isFull = false
+                    client.endSession()
+                }
+            }
             Button("Unpair\u{2026}", systemImage: "xmark.circle", role: .destructive) { confirmsUnpair = true }
         }
     }
@@ -149,7 +159,9 @@ struct ControlView: View {
                 ContentUnavailableView {
                     Label(problem.title, systemImage: problem.symbol)
                 } description: { Text(problem.detail) } actions: {
-                    if !isConnected, client.connection != .connecting {
+                    if client.connection == .ended {
+                        Button("Connect") { Task { await client.startSession() } }.buttonStyle(.glassProminent)
+                    } else if !isConnected, client.connection != .connecting {
                         Button("Try Again") { client.retry() }.buttonStyle(.glass)
                     }
                 }
@@ -161,6 +173,7 @@ struct ControlView: View {
     private var screenProblem: (title: String, detail: String, symbol: String)? {
         switch client.connection {
         case .off, .connecting: client.screen.size == nil ? ("Connecting", "Looking for your Mac\u{2026}", "wifi") : nil
+        case .ended: ("Session Ended", "This iPhone stays disconnected from your Mac until you tap Connect.", "power")
         case .lost(let why): ("Not Connected", why, "wifi.slash")
         case .refused(let why): ("Not Paired", why, "lock.slash")
         case .connected: client.pictureProblem.map { ("No Picture", $0, "eye.slash") }
@@ -583,6 +596,7 @@ private struct ConnectionDot: View {
         let (color, label): (Color, String) = switch connection {
         case .connected: (.green, "Connected")
         case .connecting: (.orange, "Connecting")
+        case .ended: (.gray, "Session ended")
         default: (.red, "Not connected")
         }
         Circle().fill(color).frame(width: 10, height: 10).padding(8).accessibilityLabel(label)

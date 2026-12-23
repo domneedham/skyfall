@@ -6,6 +6,8 @@
 
 - **iPhone remote:** the phone shows which app is in front, and has buttons to answer
   a question. An answer goes on with the request it belongs to.
+- **End Session:** in the phone's menu. It stops the running request and stays
+  disconnected until you tap Connect and use Face ID.
 - **The Mac itself:** volume, mute, brightness, play, pause and skip, in any app.
 - **Music:** "play my favourite songs", an artist, an album or a playlist, also when a
   name is slightly misheard. Only what is in your Music library; nothing is looked up

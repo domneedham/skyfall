@@ -23,6 +23,9 @@
 - Both ends must have the same `Remote.version`: update the Mac and the phone together.
 - The screen goes straight to the phone. For use away from home, run Tailscale on both.
 
+- End Session (in the phone's menu) stops the running request, closes the connection, and stays disconnected,
+  also after the app is opened again, until Connect and Face ID. The pairing is kept; Unpair removes it.
+
 ## Video
 
 HEVC, at most 30 pictures a second, 1920 pixels wide, and 3840 when zoomed in or in full screen. The phone
