@@ -11,6 +11,7 @@
 		464989A1CD0C245FE23BB5AB /* PairView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F0D79BFEB86C7B33AC65F8B /* PairView.swift */; };
 		48A7F12B810D29146A077BB1 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DB74F0F6A8EC81FC811AAD3 /* Glass.swift */; };
 		4B9CD9F4663BD273AA78AA9E /* VideoScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4444C8ADF04B87C357C05AF7 /* VideoScreen.swift */; };
+		4D6EEA2A81AD2854D60F08B9 /* Follower.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF34DD00E81C0F9285FF77CA /* Follower.swift */; };
 		4D7DC93154A8B2A31A6840AA /* ControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC50B7C45873B50950E75D81 /* ControlView.swift */; };
 		6413A620C13405D06010843A /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6CD95739F4BAFE5F0681839 /* Library.swift */; };
 		6C1AFB54E8FD5725F0D4BD8E /* RemoteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89110526153B48C36E1C9D88 /* RemoteClient.swift */; };
@@ -43,6 +44,7 @@
 		DC50B7C45873B50950E75D81 /* ControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlView.swift; sourceTree = "<group>"; };
 		F50FBFDDA56B6E5F913874BD /* Approver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Approver.swift; sourceTree = "<group>"; };
 		F8E7BE1A8B0A4EBAA1677B23 /* SkyfallPhone.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SkyfallPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FF34DD00E81C0F9285FF77CA /* Follower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Follower.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -82,6 +84,7 @@
 				F50FBFDDA56B6E5F913874BD /* Approver.swift */,
 				DC50B7C45873B50950E75D81 /* ControlView.swift */,
 				CFFA2E2B36415019424CA077 /* Dictation.swift */,
+				FF34DD00E81C0F9285FF77CA /* Follower.swift */,
 				3DB74F0F6A8EC81FC811AAD3 /* Glass.swift */,
 				99384541E151ABEBA8AFD35F /* Intents.swift */,
 				956118696BEFBD873B47F7B1 /* Keychain.swift */,
@@ -192,6 +195,7 @@
 				9F684CCBF38D1A031ACBD765 /* Approver.swift in Sources */,
 				4D7DC93154A8B2A31A6840AA /* ControlView.swift in Sources */,
 				E812D6C92022529D8103C320 /* Dictation.swift in Sources */,
+				4D6EEA2A81AD2854D60F08B9 /* Follower.swift in Sources */,
 				48A7F12B810D29146A077BB1 /* Glass.swift in Sources */,
 				891D38CA74A5521E01DB6101 /* Intents.swift in Sources */,
 				C7BB6B020F58B8C9B5B677F1 /* Keychain.swift in Sources */,

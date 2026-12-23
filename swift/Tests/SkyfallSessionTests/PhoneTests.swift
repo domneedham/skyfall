@@ -55,6 +55,9 @@ private final class Phone: @unchecked Sendable {
     var isWelcome: Bool { with { $0.received.contains { if case .welcome = $0 { true } else { false } } } }
     var messages: [MacMessage] { with { $0.received } }
     var packets: [VideoPacket] { with { $0.pictures } }
+    var windows: [String]? {
+        with { $0.received.reversed().lazy.compactMap { if case .windows(let list) = $0 { list.map(\.app) } else { nil } }.first }
+    }
     var isUnlocked: Bool { messages.contains(.controlUnlocked) }
     var challenge: Data? {
         with { $0.received.lazy.compactMap { if case .welcome(_, _, let challenge) = $0 { challenge } else { nil } }.first }
@@ -106,6 +109,20 @@ private final class FakeInput: DirectInput, @unchecked Sendable {
     func release() {}
 }
 
+private final class FakeWindows: WindowSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var list = ["Notes", "Safari"].enumerated().map {
+        RemoteWindow(id: UInt32($0.offset + 1), app: $0.element, title: "", x: 0, y: 0, width: 0.5, height: 1)
+    }
+    func all() -> [RemoteWindow] { lock.withLock { list } }
+    func raise(_ id: UInt32) {
+        lock.withLock {
+            guard let index = list.firstIndex(where: { $0.id == id }) else { return }
+            list.insert(list.remove(at: index), at: 0)
+        }
+    }
+}
+
 private func eventually(_ what: String, _ condition: () -> Bool) async throws {
     for _ in 0..<500 {
         if condition() { return }
@@ -122,6 +139,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         let locked: Locked
         let feeds = Feeds()
         let input = FakeInput()
+        let windows = FakeWindows()
 
         final class Locked: @unchecked Sendable { var value = false }
 
@@ -135,7 +153,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
             server = PhoneServer(
                 // Below the ports the system hands out.
                 url: url, port: UInt16.random(in: 20_000...30_000),
-                video: { [feeds] in feeds.new() }, input: input, isLocked: { locked.value }
+                video: { [feeds] in feeds.new() }, input: input, windows: windows, isLocked: { locked.value }
             )
             server.session = harness.session
             server.newPairing()
@@ -328,6 +346,47 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         try again.unlock(challenge: first)
         try await eventually("refused again") { again.notices.count == 2 }
         #expect(setup.input.done.count == 2)
+    }
+
+    @Test("Windows are told while the screen is shown, and raised only after Face ID")
+    func windows() async throws {
+        let setup = try Setup()
+        let phone = try await setup.phone()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(phone.windows == nil)
+        phone.send(.startVideo(maxWidth: 1920))
+        try await eventually("windows") { phone.windows == ["Notes", "Safari"] }
+        phone.send(.raiseWindow(id: 2))
+        try await eventually("refused") { phone.notices.count == 1 }
+        #expect(setup.windows.all().first?.app == "Notes")
+        try phone.unlock()
+        phone.send(.raiseWindow(id: 2))
+        try await eventually("raised") { phone.windows == ["Safari", "Notes"] }
+        // A locked Mac tells nothing about what is open.
+        setup.locked.value = true
+        try await eventually("locked") { phone.windows == [] }
+    }
+
+    @Test("Only real windows on this display, cut at its edge")
+    func windowList() throws {
+        func window(_ id: UInt32, _ frame: CGRect, layer: Int = 0, pid: pid_t = 5) -> [String: Any] {
+            [
+                kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer,
+                kCGWindowOwnerName as String: "App", kCGWindowBounds as String: frame.dictionaryRepresentation,
+            ]
+        }
+        let display = CGRect(x: 0, y: 0, width: 1000, height: 500)
+        let found = MacWindows.windows([
+            window(1, CGRect(x: 500, y: 100, width: 400, height: 300)),
+            window(2, CGRect(x: 0, y: 0, width: 400, height: 300), layer: 25),
+            window(3, CGRect(x: 0, y: 0, width: 400, height: 300), pid: 9),
+            window(4, CGRect(x: 0, y: 0, width: 100, height: 20)),
+            window(5, CGRect(x: -100, y: 0, width: 400, height: 500)),
+            window(6, CGRect(x: 900, y: 0, width: 800, height: 500)),
+        ], in: display, ownPid: 9)
+        try #require(found.map(\.id) == [1, 5])
+        #expect([found[0].x, found[0].y, found[0].width, found[0].height] == [0.5, 0.2, 0.4, 0.6])
+        #expect([found[1].x, found[1].width] == [0, 0.3])
     }
 
     @Test("Places stay on the display")

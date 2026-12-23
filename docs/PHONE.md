@@ -34,8 +34,12 @@ not late ones.
 - Shortcuts and recent requests are stored on the phone only.
 - Siri, the Action button and the Shortcuts app: Talk to My Mac, Ask My Mac, Run Mac Shortcut. Each opens
   the app, because only an open app may connect.
-- Notifications are local. After leaving the app during a request, iOS keeps the connection for about 30
-  seconds; what ends later is not announced. Longer needs Apple's push service.
+- Nothing uses Apple's push service or any other server. A request that runs for two seconds, or while the app
+  is left, starts a `BGContinuedProcessingTask` (`Follower.swift`): iOS keeps the app connected, shows the
+  progress on the Lock Screen, and the app posts a local notification at the end or for a question. iOS may
+  refuse it or end it early; then the connection lasts about 30 seconds. The simulator always refuses.
+- One window: the Mac sends where its windows are, and the phone zooms to the front one in the picture it has
+  anyway. Choosing another raises it on the Mac, which needs the same Face ID as the mouse.
 - `defaults write com.domneedham.skyfall.phone demo idle|busy|question|control` in a simulator shows a debug
   build without a Mac.
 

@@ -15,6 +15,8 @@ struct ControlView: View {
     /// Only the Mac's screen, sideways, with what is needed on top of it.
     @State private var isFull = false
     @State private var isZoomed = false
+    /// Fill the view with the Mac's front window, whichever that is.
+    @AppStorage("showsWindow") private var showsWindow = false
     /// The phone's keyboard types on the Mac.
     @State private var typesOnMac = false
     @FocusState private var isTyping: Bool
@@ -41,7 +43,7 @@ struct ControlView: View {
             isZoomed = false
             turn()
         }
-        .onChange(of: isFull || isZoomed) { client.setDetail(isFull || isZoomed) }
+        .onChange(of: isFull || isZoomed || showsWindow, initial: true) { client.setDetail(isFull || isZoomed || showsWindow) }
         .onChange(of: client.isInControl) { if !client.isInControl { typesOnMac = false } }
         .onChange(of: isConnected && phase == .active, initial: true) { _, stays in
             // Someone who watches the Mac does not touch the phone.
@@ -95,6 +97,7 @@ struct ControlView: View {
                 .overlay(alignment: .topTrailing) {
                     GlassEffectContainer(spacing: 8) { VStack(spacing: 10) {
                         RoundButton(title: "Exit Full Screen", symbol: "arrow.down.right.and.arrow.up.left") { isFull = false }
+                        windowMenu(isCompact: true)
                         controlButtons
                     } }
                     .environment(\.isOverPicture, true)
@@ -119,6 +122,7 @@ struct ControlView: View {
                 }
             }
             .animation(.snappy, value: isZoomed)
+            .animation(.snappy, value: focus)
         }
     }
 
@@ -127,6 +131,10 @@ struct ControlView: View {
         let size = client.screen.size ?? CGSize(width: 16, height: 10)
         var height = (space.width - 16) * size.height / max(size.width, 1)
         if isZoomed { height = max(height, 320) }
+        if let focus {
+            // As the window is, but no taller than leaves room for the rest.
+            height = min((space.width - 16) * focus.height * size.height / max(focus.width * size.width, 1), 380)
+        }
         if screenProblem != nil { height = max(height, 240) }
         // The buttons under it, and what floats at the bottom.
         return min(height, max(120, space.height - (typesOnMac ? 56 : 180)))
@@ -134,7 +142,7 @@ struct ControlView: View {
 
     private var screen: some View {
         MacScreen(
-            screen: client.screen, isInControl: client.isInControl, act: { client.act(.pointer($0)) }, zoomed: { isZoomed = $0 }
+            screen: client.screen, isInControl: client.isInControl, focus: focus, act: { client.act(.pointer($0)) }, zoomed: { isZoomed = $0 }
         )
         .overlay {
             if let problem = screenProblem {
@@ -162,10 +170,7 @@ struct ControlView: View {
     /// Under the picture: what touches do, and how to change that.
     private var strip: some View {
         HStack(spacing: 10) {
-            Text(client.isInControl ? "Tap to click, hold for right-click, hold and move to drag" : "Pinch to zoom")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+            windowMenu(isCompact: false)
             Spacer(minLength: 0)
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 10) {
@@ -180,6 +185,45 @@ struct ControlView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+    }
+
+    private var focus: CGRect? {
+        guard showsWindow, let window = client.windows.first else { return nil }
+        return CGRect(x: window.x, y: window.y, width: window.width, height: window.height)
+    }
+
+    /// The whole screen, or one window. Another one comes to the front on the Mac.
+    private func windowMenu(isCompact: Bool) -> some View {
+        Menu {
+            Toggle("Whole Screen", systemImage: "display", isOn: Binding(get: { !showsWindow }, set: { _ in showsWindow = false }))
+            Section("Windows") {
+                ForEach(client.windows) { window in
+                    Toggle(isOn: Binding(get: { focus != nil && window.id == client.windows.first?.id }, set: { _ in
+                        showsWindow = true
+                        client.raise(window)
+                    })) {
+                        Text(window.app)
+                        if !window.title.isEmpty, window.title != window.app { Text(window.title) }
+                    }
+                }
+            }
+        } label: {
+            if isCompact {
+                RoundLabel(symbol: showsWindow ? "macwindow" : "display", isOn: showsWindow)
+            } else {
+                Label(focus == nil ? "Whole Screen" : client.windows.first?.app ?? "", systemImage: focus == nil ? "display" : "macwindow")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .contentShape(Capsule())
+                    .glassEffect(.regular.interactive(), in: .capsule)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Window")
+        .accessibilityValue(focus == nil ? "Whole Screen" : client.windows.first?.app ?? "")
+        .disabled(client.windows.isEmpty)
     }
 
     @ViewBuilder private var controlButtons: some View {
@@ -488,20 +532,29 @@ private struct RoundButton: View {
     let symbol: String
     var isOn = false
     let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { RoundLabel(symbol: symbol, isOn: isOn) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+private struct RoundLabel: View {
+    let symbol: String
+    var isOn = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isOverPicture) private var isOverPicture
 
     var body: some View {
-        Button(title, systemImage: symbol, action: action)
-            .labelStyle(.iconOnly)
+        Image(systemName: symbol)
             .font(.body.weight(.semibold))
             .foregroundStyle(.white)
             .frame(width: 44, height: 44)
             .contentShape(Circle())
             .glassEffect(.regular.tint(isOn ? .accentColor : isOverPicture ? .black.opacity(0.4) : nil).interactive(), in: .circle)
-            .buttonStyle(.plain)
             .opacity(isEnabled ? 1 : 0.4)
-            .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

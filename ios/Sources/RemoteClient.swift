@@ -20,7 +20,9 @@ final class RemoteClient {
     private(set) var status = RemoteStatus()
     /// Why there is no picture.
     private(set) var pictureProblem: String?
-    /// The mouse and keyboard are ours.
+    /// The Mac's windows, the front one first.
+    private(set) var windows: [RemoteWindow] = []
+    /// Touches and keys go to the Mac.
     private(set) var isInControl = false
     var notice: String?
     @ObservationIgnored let screen = VideoScreen()
@@ -32,7 +34,13 @@ final class RemoteClient {
     @ObservationIgnored private var afterUnlock: (() -> Void)?
     @ObservationIgnored private var asksForRestart = false
     @ObservationIgnored private var wantsDetail = false
+    /// The Mac has accepted Face ID for this connection.
+    @ObservationIgnored private var isUnlocked = false
+    /// The app was left while a request ran.
+    @ObservationIgnored private var isAway = false
     @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
+    @ObservationIgnored private let follower = Follower()
+    @ObservationIgnored private var following: Task<Void, Never>?
 
     init() {
         #if DEBUG
@@ -85,27 +93,85 @@ final class RemoteClient {
     // MARK: Foreground and background
 
     func becameActive() {
+        isAway = false
         endBackground()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         if connection == .connected { startVideo() } else { connect() }
     }
 
+    /// The last moment in which iOS takes a request to go on in the background.
+    func willLeave() { if connection == .connected, status.isBusy { startFollower() } }
+
     /// The Mac's screen is not sent to a phone in a pocket. A request that runs
-    /// is followed as long as iOS lets us, about half a minute.
+    /// is followed to its end, or for about half a minute when iOS does not
+    /// let the follower start.
     func wentToBackground() {
         // A demo stays as it is.
         guard approver != nil else { return }
         isInControl = false
         guard connection == .connected, status.isBusy else { return disconnect() }
+        isAway = true
         link?.send(PhoneMessage.stopVideo)
         screen.reset()
         background = UIApplication.shared.beginBackgroundTask { [weak self] in
             MainActor.assumeIsolated {
-                self?.disconnect()
-                self?.endBackground()
+                guard let self else { return }
+                if self.isAway, !self.follower.isRunning { self.leave() }
+                self.endBackground()
             }
         }
-        if background == .invalid { disconnect() }
+        if background == .invalid, !follower.isRunning { leave() }
+    }
+
+    /// Nothing more to wait for.
+    private func leave() {
+        isAway = false
+        disconnect()
+        endBackground()
+    }
+
+    private func startFollower() {
+        guard !follower.isRunning else { return }
+        follower.start(title: status.request ?? "Your Mac is working", subtitle: "Working on your Mac") { [weak self] in
+            guard let self else { return }
+            // By iOS or by the person: it does not say. The Mac is not stopped.
+            guard isAway else { return }
+            Task {
+                if self.status.isBusy { await self.notify("Your Mac carries on", "Open Skyfall to see how it goes.") }
+                if self.isAway { self.leave() }
+            }
+        }
+    }
+
+    /// While a request runs: what the Lock Screen shows of it.
+    private func follow() {
+        guard following == nil else { return }
+        following = Task { [weak self] in
+            var unreachable = 0
+            for second in 1... {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, status.isBusy, !Task.isCancelled else { break }
+                // Most requests end sooner, and need none.
+                if second == 2, !isAway { startFollower() }
+                follower.update(title: status.request ?? "", subtitle: progressLine, steps: status.steps)
+                unreachable = connection == .connected ? 0 : unreachable + 1
+                if isAway, unreachable > 60 {
+                    await notify("Lost your Mac", "Open Skyfall to connect again.")
+                    if isAway { leave() }
+                    break
+                }
+            }
+            // The last notification first: iOS may suspend the app right after.
+            for _ in 0..<30 where self?.isAway == true { try? await Task.sleep(for: .milliseconds(100)) }
+            self?.follower.finish()
+            self?.following = nil
+        }
+    }
+
+    private var progressLine: String {
+        if status.phase == .asking { return "Needs your approval" }
+        if connection != .connected { return "Looking for your Mac\u{2026}" }
+        return status.line ?? status.steps.first { $0.status == .current }?.title ?? "Working on your Mac"
     }
 
     private func endBackground() {
@@ -150,6 +216,8 @@ final class RemoteClient {
         link?.close()
         link = nil
         isInControl = false
+        isUnlocked = false
+        windows = []
         connection = .off
     }
 
@@ -197,6 +265,8 @@ final class RemoteClient {
         guard self.link === link else { return welcome }
         self.link = nil
         isInControl = false
+        isUnlocked = false
+        windows = []
         if case .refused = connection { return welcome }
         connection = .lost(welcome ? "The connection was lost." : "\(pairing.macName) did not accept the connection.")
         return welcome
@@ -207,6 +277,7 @@ final class RemoteClient {
         case .welcome(let name, let hosts, let challenge):
             self.challenge = challenge
             isInControl = false
+            isUnlocked = false
             connection = .connected
             if var pairing {
                 pairing.macName = name
@@ -214,17 +285,19 @@ final class RemoteClient {
                 pairing.hosts = Array((hosts + pairing.hosts.filter { !hosts.contains($0) }).prefix(8))
                 if pairing != self.pairing, save(pairing) { self.pairing = pairing }
             }
-            startVideo()
+            if !isAway { startVideo() }
         case .refused(let why):
             connection = .refused(why)
         case .status(let new):
             changed(to: new)
         case .notice(let text):
             notice = text
+        case .windows(let list):
+            windows = list
         case .videoUnavailable(let why):
             pictureProblem = why
         case .controlUnlocked:
-            isInControl = true
+            isUnlocked = true
             afterUnlock?()
             afterUnlock = nil
         }
@@ -234,7 +307,7 @@ final class RemoteClient {
         let old = status
         status = new
         if new.isLocked { isInControl = false }
-        let isAway = background != .invalid
+        if new.isBusy { follow() }
         if let question = new.question, question != old.question {
             if isAway {
                 Task { await notify(question.title, question.detail) }
@@ -257,9 +330,7 @@ final class RemoteClient {
                 // iOS may suspend the app as soon as the background time is given back.
                 await notify(outcome == .done ? "Done" : outcome == .stopped ? "Stopped" : "Not finished", detail ?? text)
                 // Back in the app meanwhile: stay connected.
-                guard background != .invalid else { return }
-                disconnect()
-                endBackground()
+                if isAway { leave() }
             }
         }
     }
@@ -301,12 +372,26 @@ final class RemoteClient {
 
     /// Take the mouse and keyboard, after Face ID; then `action`.
     func takeControl(then action: @escaping () -> Void = {}) {
+        unlock { [weak self] in
+            self?.isInControl = true
+            action()
+        }
+    }
+
+    /// Bring a window of the Mac to the front.
+    func raise(_ window: RemoteWindow) {
+        guard window.id != windows.first?.id else { return }
+        unlock { [weak self] in self?.send(.raiseWindow(id: window.id)) }
+    }
+
+    /// Face ID, once for each connection.
+    private func unlock(then action: @escaping () -> Void) {
         guard connection == .connected else { return }
-        if isInControl { return action() }
+        if isUnlocked { return action() }
         Task {
             let challenge = challenge
             guard let approver, let signature = try? await approver.sign(
-                Remote.controlBytes(challenge), reason: "Use the mouse and keyboard of your Mac."
+                Remote.controlBytes(challenge), reason: "Control your Mac from this iPhone."
             ), challenge == self.challenge else { return }
             afterUnlock = action
             send(.unlockControl(signature: signature))
@@ -368,6 +453,10 @@ final class RemoteClient {
         pairing = .new(macName: "Mac mini", hosts: ["127.0.0.1"])
         connection = .connected
         isInControl = demo == "control"
+        windows = [
+            RemoteWindow(id: 1, app: "Notes", title: "Shopping", x: 300 / 1720, y: 90 / 720, width: 1100 / 1720, height: 540 / 720),
+            RemoteWindow(id: 2, app: "Safari", title: "YouTube", x: 0, y: 0, width: 0.4, height: 1),
+        ]
         let size = CGSize(width: 1720, height: 720)
         screen.show(UIGraphicsImageRenderer(size: size, format: .init(for: .init(displayScale: 1))).image { context in
             UIColor.systemIndigo.setFill()

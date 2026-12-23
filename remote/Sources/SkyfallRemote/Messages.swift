@@ -28,6 +28,8 @@ public enum PhoneMessage: Codable, Equatable, Sendable {
     case pointer(PointerAction)
     case type(text: String)
     case press(RemoteKey)
+    /// Bring a window to the front. Needs `unlockControl` as the mouse does.
+    case raiseWindow(id: UInt32)
 }
 
 /// The person's own hand on the Mac. Places are fractions of the display.
@@ -68,10 +70,12 @@ public enum MacMessage: Codable, Equatable, Sendable {
     case notice(String)
     case videoUnavailable(String)
     case controlUnlocked
+    /// While the screen is shown: its windows, the front one first.
+    case windows([RemoteWindow])
 }
 
 public enum Remote {
-    public static let version = 2
+    public static let version = 3
 
     /// What the phone signs to take the mouse and keyboard on this connection.
     public static func controlBytes(_ challenge: Data) -> Data { Data("skyfall-control-1".utf8) + challenge }
@@ -81,6 +85,27 @@ public enum Remote {
             let signature = try? P256.Signing.ECDSASignature(derRepresentation: signature)
         else { return false }
         return key.isValidSignature(signature, for: controlBytes(challenge))
+    }
+}
+
+/// A window; its place is in fractions of the display.
+public struct RemoteWindow: Codable, Equatable, Identifiable, Sendable {
+    public var id: UInt32
+    public var app: String
+    public var title: String
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(id: UInt32, app: String, title: String, x: Double, y: Double, width: Double, height: Double) {
+        self.id = id
+        self.app = app
+        self.title = title
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
     }
 }
 

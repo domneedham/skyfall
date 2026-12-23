@@ -41,6 +41,8 @@ targets:
         NSSpeechRecognitionUsageDescription: Turns what you say into a request for your Mac.
         NSFaceIDUsageDescription: Confirms that it is you who allows a step on your Mac.
         NSLocalNetworkUsageDescription: Connects to your Mac on this network.
+        # A request that goes on after the app was left; see Follower.swift.
+        BGTaskSchedulerPermittedIdentifiers: ["com.domneedham.skyfall.phone.follow.*"]
         ITSAppUsesNonExemptEncryption: false
 schemes:
   SkyfallPhone:

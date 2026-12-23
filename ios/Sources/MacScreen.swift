@@ -8,6 +8,8 @@ import UIKit
 struct MacScreen: UIViewRepresentable {
     let screen: VideoScreen
     let isInControl: Bool
+    /// The part to fill the view with, in fractions of the display; nil for all.
+    let focus: CGRect?
     let act: (PointerAction) -> Void
     let zoomed: (Bool) -> Void
 
@@ -18,6 +20,7 @@ struct MacScreen: UIViewRepresentable {
         view.act = act
         view.zoomed = zoomed
         view.pictureSize = screen.size
+        view.focus = focus
     }
 }
 
@@ -31,9 +34,31 @@ final class MacScreenView: UIView, UIGestureRecognizerDelegate {
             accessibilityHint = isInControl ? "Touches control the Mac." : "Pinch to zoom."
         }
     }
-    var pictureSize: CGSize? { didSet { if pictureSize != oldValue { setNeedsLayout() } } }
+    var pictureSize: CGSize? {
+        didSet {
+            guard pictureSize != oldValue else { return }
+            laidOut = .zero
+            setNeedsLayout()
+        }
+    }
+
+    var focus: CGRect? {
+        didSet {
+            guard focus != oldValue else { return }
+            if focus == nil {
+                rest = 1
+                scale = 1
+                place(animated: true)
+            } else {
+                show(animated: true)
+            }
+        }
+    }
 
     private let screen: VideoScreen
+    /// The zoom that shows the window, or 1: with it, one finger scrolls.
+    private var rest: CGFloat = 1
+    private var laidOut = CGSize.zero
     private var scale: CGFloat = 1
     private var offset = CGPoint.zero
     private let doubleTap = UITapGestureRecognizer()
@@ -73,7 +98,8 @@ final class MacScreenView: UIView, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         // Another view may have taken it while the layout changed.
         if window != nil, screen.layer.superlayer !== layer { layer.addSublayer(screen.layer) }
-        place()
+        if focus != nil, laidOut != bounds.size { show() } else { place() }
+        laidOut = bounds.size
     }
 
     private var fitted: CGSize {
@@ -89,6 +115,15 @@ final class MacScreenView: UIView, UIGestureRecognizerDelegate {
             x: bounds.midX - size.width / 2 + offset.x, y: bounds.midY - size.height / 2 + offset.y,
             width: size.width, height: size.height
         )
+    }
+
+    /// Zoom to the window.
+    private func show(animated: Bool = false) {
+        guard let focus, fitted.width > 0, focus.width > 0, focus.height > 0 else { return }
+        rest = min(max(min(bounds.width / (focus.width * fitted.width), bounds.height / (focus.height * fitted.height)), 1), 8)
+        scale = rest
+        offset = CGPoint(x: (0.5 - focus.midX) * fitted.width * scale, y: (0.5 - focus.midY) * fitted.height * scale)
+        place(animated: animated)
     }
 
     private func place(animated: Bool = false) {
@@ -171,7 +206,7 @@ final class MacScreenView: UIView, UIGestureRecognizerDelegate {
     @objc private func panned(_ pan: UIPanGestureRecognizer) {
         let move = pan.translation(in: self)
         pan.setTranslation(.zero, in: self)
-        guard isInControl, pan.numberOfTouches == 2 || scale <= 1.01 || isScrolling else {
+        guard isInControl, pan.numberOfTouches == 2 || scale <= rest * 1.01 || isScrolling else {
             offset = CGPoint(x: offset.x + move.x, y: offset.y + move.y)
             return place()
         }

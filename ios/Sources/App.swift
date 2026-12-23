@@ -17,6 +17,7 @@ struct SkyfallPhoneApp: App {
             debugLog("phase: \(phase)")
             switch phase {
             case .active: client.becameActive()
+            case .inactive: client.willLeave()
             case .background: client.wentToBackground()
             default: break
             }

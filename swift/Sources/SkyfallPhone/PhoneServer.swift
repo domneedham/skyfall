@@ -34,6 +34,7 @@ public final class PhoneServer: @unchecked Sendable {
     private let port: UInt16
     private let video: @Sendable () -> any VideoFeed
     private let input: any DirectInput
+    private let windows: any WindowSource
     private let isLocked: @Sendable () -> Bool
     private let lock = NSLock()
     // Behind `lock`.
@@ -55,12 +56,14 @@ public final class PhoneServer: @unchecked Sendable {
     public init(
         url: URL = PhoneRecord.defaultURL(), port: UInt16 = Pairing.defaultPort,
         video: @escaping @Sendable () -> any VideoFeed = { ScreenVideo() }, input: any DirectInput = MacInput(),
+        windows: any WindowSource = MacWindows(),
         isLocked: @escaping @Sendable () -> Bool = { ScreenVideo.screenIsLocked }
     ) {
         self.url = url
         self.port = port
         self.video = video
         self.input = input
+        self.windows = windows
         self.isLocked = isLocked
         state.record = PhoneRecord.load(url)
     }
@@ -310,7 +313,7 @@ public final class PhoneServer: @unchecked Sendable {
             }
             withLock { mayControl = true }
             return link.send(MacMessage.controlUnlocked)
-        case .pointer, .type, .press:
+        case .pointer, .type, .press, .raiseWindow:
             guard withLock({ mayControl }) else { return notice("Controlling the Mac needs Face ID first.") }
             guard !isLocked() else { return notice("The Mac is locked. Unlock it first.") }
             if let problem = input.problem { return notice(problem) }
@@ -319,6 +322,7 @@ public final class PhoneServer: @unchecked Sendable {
             case .pointer(let action): input.pointer(action)
             case .type(let text): input.type(String(text.prefix(2000)))
             case .press(let key): input.press(key)
+            case .raiseWindow(let id): windows.raise(id)
             default: break
             }
             return
@@ -326,7 +330,7 @@ public final class PhoneServer: @unchecked Sendable {
         }
         guard let session, let real = real(session) else { return notice("Skyfall is still starting.") }
         switch message {
-        case .hello, .startVideo, .stopVideo, .videoAck, .videoRestart, .unlockControl, .pointer, .type, .press: break
+        case .hello, .startVideo, .stopVideo, .videoAck, .videoRestart, .unlockControl, .pointer, .type, .press, .raiseWindow: break
         case .submit(let text):
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, text.count <= 2000 else { return notice("Say it in up to 2000 characters.") }
@@ -404,11 +408,21 @@ public final class PhoneServer: @unchecked Sendable {
     /// Tell the phone each time something it shows has changed.
     private func report(to link: RemoteLink) async {
         var last: RemoteStatus?
+        var lastWindows: [RemoteWindow] = []
+        var round = 0
         while !Task.isCancelled {
             let status = status()
             if status != last { link.send(MacMessage.status(status)) }
             last = status
             updateVideo(link)
+            // Three times a second, and only for a phone that looks.
+            if round % 3 == 0 {
+                let isShown = withLock { active === link && videoWidth != nil } && !status.isLocked
+                let now = isShown ? windows.all() : []
+                if now != lastWindows { link.send(MacMessage.windows(now)) }
+                lastWindows = now
+            }
+            round += 1
             try? await Task.sleep(for: .milliseconds(100))
         }
     }
