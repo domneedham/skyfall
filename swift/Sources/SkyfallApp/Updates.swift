@@ -60,8 +60,9 @@ final class UpdateModel: ObservableObject {
         }
     }
 
+    /// Off in this fork: the releases it would find are the original app's.
     static var checksAutomatically: Bool {
-        get { UserDefaults.standard.object(forKey: checksKey) as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: checksKey) as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: checksKey) }
     }
 

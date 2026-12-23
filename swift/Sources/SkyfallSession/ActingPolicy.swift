@@ -64,3 +64,11 @@ public enum PermissionAnswer: Sendable {
     /// Leave the action on screen and do nothing.
     case showOnly
 }
+
+/// One question waiting for the person, as a paired phone answers it.
+public struct OpenQuestion: Equatable, Sendable {
+    let requestID: String
+    let generation: Int
+    /// The app to allow; nil when a single step is to be confirmed.
+    public let app: AppPermissionRequest?
+}

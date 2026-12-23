@@ -8,9 +8,9 @@ import SwiftUI
 
 /// The tabs of the Settings window, in toolbar order.
 enum SettingsTab: CaseIterable {
-    case general, actions, pointing, cursor, voice, agents, privacy, models, about
+    case general, actions, pointing, cursor, voice, agents, phone, privacy, models, about
 
-    static let width: CGFloat = 540
+    static let width: CGFloat = 600
 
     var title: String {
         switch self {
@@ -20,6 +20,7 @@ enum SettingsTab: CaseIterable {
         case .cursor: return "Cursor"
         case .voice: return "Voice"
         case .agents: return "Agents"
+        case .phone: return "iPhone"
         case .privacy: return "Privacy"
         case .models: return "Models"
         case .about: return "About"
@@ -34,6 +35,7 @@ enum SettingsTab: CaseIterable {
         case .cursor: return "cursorarrow.rays"
         case .voice: return "mic"
         case .agents: return "terminal"
+        case .phone: return "iphone"
         case .privacy: return "hand.raised"
         case .models: return "cpu"
         case .about: return "info.circle"
@@ -48,6 +50,7 @@ enum SettingsTab: CaseIterable {
         case .cursor: return 545
         case .voice: return 700
         case .agents: return 640
+        case .phone: return 600
         case .privacy: return 270
         case .models: return 470
         case .about: return 410
@@ -90,6 +93,7 @@ final class SettingsController {
         didSet { agents.save() }
     }
     let agentsModel = AgentsModel()
+    let phoneModel = PhoneModel()
     var policy: ActingPolicy = LiveSettings().policy
     var demoMode = false
     var activation: VoiceActivation = VoiceSettings().activation {
@@ -226,6 +230,7 @@ final class SettingsController {
                 self.refresh()
             }),
             agentsModel: agentsModel,
+            phoneModel: phoneModel,
             allowedApps: LiveSettings().allowedApps,
             onRemoveAllowedApp: { [weak self] bundleId in
                 LiveSettings().removeAllowedApp(bundleId: bundleId)
@@ -306,6 +311,7 @@ private struct SettingsPane: View {
     @Binding var pointing: PointingSettings
     @Binding var agents: AgentSettings
     let agentsModel: AgentsModel
+    let phoneModel: PhoneModel
     let allowedApps: [String: String]
     let onRemoveAllowedApp: (String) -> Void
     let blockedApps: [String: String]
@@ -358,6 +364,7 @@ private struct SettingsPane: View {
             case .cursor: CursorSections(look: $cursor)
             case .voice: voice
             case .agents: AgentsSections(agents: $agents, model: agentsModel)
+            case .phone: PhoneSections(model: phoneModel)
             case .privacy: HistorySections(log: .shared, openHistory: onOpenHistory)
             case .models: models
             case .about: about

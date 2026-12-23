@@ -19,6 +19,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0"),
         // Replaces the installed app: exact, so a new version is read first.
         .package(url: "https://github.com/mxcl/AppUpdater", exact: "4.2.2"),
+        // Shared with the iPhone app in ios/.
+        .package(name: "SkyfallRemote", path: "../remote"),
     ],
     targets: [
         .target(name: "SkyfallLiteRT"),
@@ -66,9 +68,11 @@ let package = Package(
         // Round 7: the session layer and the agent app.
         .target(name: "SkyfallSession", dependencies: ["SkyfallCore", "SkyfallVoice"]),
         .executableTarget(name: "SkyfallApp", dependencies: [
-            "SkyfallSession", "SkyfallOnboarding", "SkyfallVoice",
+            "SkyfallSession", "SkyfallOnboarding", "SkyfallVoice", "SkyfallPhone",
             .product(name: "AppUpdater", package: "AppUpdater"),
         ]),
+        // The paired iPhone's end on the Mac: server, screen pictures, approvals.
+        .target(name: "SkyfallPhone", dependencies: ["SkyfallSession", "SkyfallRemote"]),
         // Round 12: the test fixture app for live control (buttons, text
         // field, list, delete needing confirmation, undo stack). Never driven
         // by the unit tests unless a gated real-input run explicitly targets it.
@@ -76,7 +80,7 @@ let package = Package(
         .testTarget(name: "SkyfallCoreTests", dependencies: ["SkyfallCore"]),
         .testTarget(name: "SkyfallVoiceTests", dependencies: ["SkyfallVoice", "SherpaLayoutProbe"]),
         .testTarget(name: "SkyfallTaskBenchTests", dependencies: ["SkyfallTaskBench"]),
-        .testTarget(name: "SkyfallSessionTests", dependencies: ["SkyfallSession"]),
+        .testTarget(name: "SkyfallSessionTests", dependencies: ["SkyfallSession", "SkyfallPhone"]),
         .testTarget(name: "SkyfallAppTests", dependencies: ["SkyfallApp"]),
     .testTarget(
         name: "SkyfallOnboardingTests",

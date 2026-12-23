@@ -462,6 +462,13 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     public var permissionTimeoutMs: Double = 60_000
     /// How long any question about an agent's request waits.
     public var agentTimeoutMs: Double = 180_000
+    /// A paired phone is connected: questions wait as long as an agent's do,
+    /// because the person has to pick it up and look at it.
+    public var phoneIsConnected: Bool {
+        get { withLock { phoneIsConnectedValue } }
+        set { withLock { phoneIsConnectedValue = newValue } }
+    }
+    private var phoneIsConnectedValue = false
     /// Tests: the bundle identifier of the app a step acts in.
     public var appIdentifierProvider: (@Sendable (_ pid: Int32) -> String?)?
     /// How recent a hardware event must be to confirm (500 ms).
@@ -1038,6 +1045,35 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         }
         send(.confirmResolved)
         return startOrResumeConfirmed(active)
+    }
+
+    /// The question that is open now, for a paired phone.
+    public var openQuestion: OpenQuestion? {
+        guard let active = withLock({ request }) else { return nil }
+        return active.withLock {
+            guard $0.pendingConfirm else { return nil }
+            return OpenQuestion(
+                requestID: active.info.id, generation: $0.confirmationGeneration, app: $0.permissionApp
+            )
+        }
+    }
+
+    /// Yes from the paired phone. The caller has checked the phone's signature,
+    /// which takes Face ID: that stands in for the click at the Mac. False when
+    /// `question` is no longer the open one.
+    public func approveFromPhone(_ question: OpenQuestion, always: Bool) -> Bool {
+        guard let active = withLock({ request }), active.info.id == question.requestID else { return false }
+        let isOpen = active.withLock {
+            guard $0.pendingConfirm, $0.confirmationGeneration == question.generation else { return false }
+            // Taken: neither the timeout nor a click at the Mac answers it too.
+            $0.pendingConfirm = false
+            return true
+        }
+        guard isOpen else { return false }
+        if always, let app = question.app, let bundleId = app.bundleId {
+            liveSettings.allowApp(bundleId: bundleId, name: app.name)
+        }
+        return accept(active, byClick: false)
     }
 
     @discardableResult
@@ -2729,7 +2765,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     private func scheduleConfirmationTimeout(_ active: ActiveRequest) {
         let (generation, permission) = active.withLock { ($0.confirmationGeneration, $0.permissionApp != nil) }
         // Nobody expects a question from an agent: they may be elsewhere.
-        let timeoutMs = active.agent != nil
+        let timeoutMs = active.agent != nil || phoneIsConnected
             ? agentTimeoutMs : permission ? permissionTimeoutMs : confirmationTimeoutMs
         active.withLock { $0.confirmationTask?.cancel() }
         let task = Task.detached(priority: .utility) { [weak self] in

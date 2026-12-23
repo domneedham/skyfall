@@ -197,6 +197,11 @@ if [[ -z "$sign_identity" ]]; then
 		sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -1)"
 	[[ -n "$sign_identity" ]] && echo "    using the keychain's Developer ID identity"
 fi
+if [[ -z "$sign_identity" ]]; then
+	sign_identity="$(printf '%s\n' "$identities" |
+		sed -n 's/.*"\(Apple Development:[^"]*\)".*/\1/p' | head -1)"
+	[[ -n "$sign_identity" ]] && echo "    using the keychain's Apple Development identity"
+fi
 if [[ -z "$sign_identity" ]] && printf '%s\n' "$identities" | grep -Fq "\"$local_identity\""; then
 	sign_identity="$local_identity"
 	echo "    using persistent local signing identity"

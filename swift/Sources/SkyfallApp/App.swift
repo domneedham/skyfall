@@ -1065,7 +1065,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             (self?.driver as? RealSession)?.pointing = pointing
         }
         settings.onAgentsChange = { [weak self] _ in self?.applyAgentSettings() }
-        if !demo { applyAgentSettings() }
+        if !demo {
+            applyAgentSettings()
+            settings.phoneModel.start()
+        }
         settings.onCheckForUpdates = { [weak self] in self?.checkForUpdates() }
         settings.onActivationChange = { [weak self] activation in
             (self?.driver as? RealSession)?.setVoiceActivation(activation)
@@ -1207,6 +1210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let newSession = SkyfallSession(driver: newDriver)
         session = newSession
         driver = newDriver
+        settings.phoneModel.server.session = demo ? nil : newSession
         var initialSnapshot = SessionSnapshot()
         // The scripted demo simulates a live microphone so the waveform moves;
         // the real session starts muted until the voice engine reports in.

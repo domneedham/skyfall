@@ -1,0 +1,380 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		464989A1CD0C245FE23BB5AB /* PairView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F0D79BFEB86C7B33AC65F8B /* PairView.swift */; };
+		4D7DC93154A8B2A31A6840AA /* ControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC50B7C45873B50950E75D81 /* ControlView.swift */; };
+		6C1AFB54E8FD5725F0D4BD8E /* RemoteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89110526153B48C36E1C9D88 /* RemoteClient.swift */; };
+		790B2784116341D069246917 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8391F4E649DA64F2A70970C7 /* Assets.xcassets */; };
+		86042F0001B820792BF94ED8 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = C62CC9604D1104D737CC7DF8 /* App.swift */; };
+		9F684CCBF38D1A031ACBD765 /* Approver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50FBFDDA56B6E5F913874BD /* Approver.swift */; };
+		C7BB6B020F58B8C9B5B677F1 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 956118696BEFBD873B47F7B1 /* Keychain.swift */; };
+		E812D6C92022529D8103C320 /* Dictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFFA2E2B36415019424CA077 /* Dictation.swift */; };
+		F44101A108AC6DE85622260F /* SkyfallRemote in Frameworks */ = {isa = PBXBuildFile; productRef = E3F574F67F7CF6549694ECE1 /* SkyfallRemote */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1F0D79BFEB86C7B33AC65F8B /* PairView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairView.swift; sourceTree = "<group>"; };
+		20AFD5BB56C124B41706BA64 /* remote */ = {isa = PBXFileReference; lastKnownFileType = folder; name = remote; path = ../remote; sourceTree = SOURCE_ROOT; };
+		8391F4E649DA64F2A70970C7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		89110526153B48C36E1C9D88 /* RemoteClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteClient.swift; sourceTree = "<group>"; };
+		956118696BEFBD873B47F7B1 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		C62CC9604D1104D737CC7DF8 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		CFFA2E2B36415019424CA077 /* Dictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation.swift; sourceTree = "<group>"; };
+		DC50B7C45873B50950E75D81 /* ControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlView.swift; sourceTree = "<group>"; };
+		F50FBFDDA56B6E5F913874BD /* Approver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Approver.swift; sourceTree = "<group>"; };
+		F8E7BE1A8B0A4EBAA1677B23 /* SkyfallPhone.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SkyfallPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5872817E41CBF17586266C3F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F44101A108AC6DE85622260F /* SkyfallRemote in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7C7B1A30A24B65F4122146B5 = {
+			isa = PBXGroup;
+			children = (
+				F47C95E58ABF11E7ED8B13DD /* Packages */,
+				C3F66D54BFA7E76FC07D1597 /* Resources */,
+				EC23A4944994C3E0E405FE6E /* Sources */,
+				F555391542BFC36E6BE95618 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C3F66D54BFA7E76FC07D1597 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				8391F4E649DA64F2A70970C7 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		EC23A4944994C3E0E405FE6E /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				C62CC9604D1104D737CC7DF8 /* App.swift */,
+				F50FBFDDA56B6E5F913874BD /* Approver.swift */,
+				DC50B7C45873B50950E75D81 /* ControlView.swift */,
+				CFFA2E2B36415019424CA077 /* Dictation.swift */,
+				956118696BEFBD873B47F7B1 /* Keychain.swift */,
+				1F0D79BFEB86C7B33AC65F8B /* PairView.swift */,
+				89110526153B48C36E1C9D88 /* RemoteClient.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		F47C95E58ABF11E7ED8B13DD /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				20AFD5BB56C124B41706BA64 /* remote */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		F555391542BFC36E6BE95618 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F8E7BE1A8B0A4EBAA1677B23 /* SkyfallPhone.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		9F703D6DD4B45A1AB5C0F099 /* SkyfallPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 820C6AB9CAFF3371A0B74019 /* Build configuration list for PBXNativeTarget "SkyfallPhone" */;
+			buildPhases = (
+				DC6401D36722F2367D46B771 /* Sources */,
+				50093EB716530FE8EEAEDC7E /* Resources */,
+				5872817E41CBF17586266C3F /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SkyfallPhone;
+			packageProductDependencies = (
+				E3F574F67F7CF6549694ECE1 /* SkyfallRemote */,
+			);
+			productName = SkyfallPhone;
+			productReference = F8E7BE1A8B0A4EBAA1677B23 /* SkyfallPhone.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		FB7E93B32D753694172B6E76 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					9F703D6DD4B45A1AB5C0F099 = {
+						DevelopmentTeam = S36RRLUH9L;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 14972A98EAF1041489546D08 /* Build configuration list for PBXProject "SkyfallRemote" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 7C7B1A30A24B65F4122146B5;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				0EF98B0E9D605FE74AE34EEA /* XCLocalSwiftPackageReference "../remote" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F555391542BFC36E6BE95618 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				9F703D6DD4B45A1AB5C0F099 /* SkyfallPhone */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		50093EB716530FE8EEAEDC7E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				790B2784116341D069246917 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		DC6401D36722F2367D46B771 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				86042F0001B820792BF94ED8 /* App.swift in Sources */,
+				9F684CCBF38D1A031ACBD765 /* Approver.swift in Sources */,
+				4D7DC93154A8B2A31A6840AA /* ControlView.swift in Sources */,
+				E812D6C92022529D8103C320 /* Dictation.swift in Sources */,
+				C7BB6B020F58B8C9B5B677F1 /* Keychain.swift in Sources */,
+				464989A1CD0C245FE23BB5AB /* PairView.swift in Sources */,
+				6C1AFB54E8FD5725F0D4BD8E /* RemoteClient.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		12FD06E64772ADB4BC07C34B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = S36RRLUH9L;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		2FFB539DBB8A1C4AA5346767 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = S36RRLUH9L;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		6D603FA757576AC89D38D7F4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.domneedham.skyfall.phone;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C0AC17E15544B8A1D0BD540E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.domneedham.skyfall.phone;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		14972A98EAF1041489546D08 /* Build configuration list for PBXProject "SkyfallRemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2FFB539DBB8A1C4AA5346767 /* Debug */,
+				12FD06E64772ADB4BC07C34B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		820C6AB9CAFF3371A0B74019 /* Build configuration list for PBXNativeTarget "SkyfallPhone" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6D603FA757576AC89D38D7F4 /* Debug */,
+				C0AC17E15544B8A1D0BD540E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		0EF98B0E9D605FE74AE34EEA /* XCLocalSwiftPackageReference "../remote" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../remote;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E3F574F67F7CF6549694ECE1 /* SkyfallRemote */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SkyfallRemote;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = FB7E93B32D753694172B6E76 /* Project object */;
+}
