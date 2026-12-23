@@ -7,25 +7,39 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		36620C0B097850121AA033D3 /* ShortcutsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1153CF13468A7B633DA3D9 /* ShortcutsView.swift */; };
 		464989A1CD0C245FE23BB5AB /* PairView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F0D79BFEB86C7B33AC65F8B /* PairView.swift */; };
+		48A7F12B810D29146A077BB1 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DB74F0F6A8EC81FC811AAD3 /* Glass.swift */; };
+		4B9CD9F4663BD273AA78AA9E /* VideoScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4444C8ADF04B87C357C05AF7 /* VideoScreen.swift */; };
 		4D7DC93154A8B2A31A6840AA /* ControlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC50B7C45873B50950E75D81 /* ControlView.swift */; };
+		6413A620C13405D06010843A /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6CD95739F4BAFE5F0681839 /* Library.swift */; };
 		6C1AFB54E8FD5725F0D4BD8E /* RemoteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89110526153B48C36E1C9D88 /* RemoteClient.swift */; };
 		790B2784116341D069246917 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8391F4E649DA64F2A70970C7 /* Assets.xcassets */; };
 		86042F0001B820792BF94ED8 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = C62CC9604D1104D737CC7DF8 /* App.swift */; };
+		891D38CA74A5521E01DB6101 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99384541E151ABEBA8AFD35F /* Intents.swift */; };
+		8B62B21CBAD7B9A0B941EE49 /* MacKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E2CB000FEC0262AFC9B6EBC /* MacKeyboard.swift */; };
 		9F684CCBF38D1A031ACBD765 /* Approver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50FBFDDA56B6E5F913874BD /* Approver.swift */; };
+		A7E9E20C2B114C6F7125180D /* MacScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9F63255F4269688E093DFB6 /* MacScreen.swift */; };
 		C7BB6B020F58B8C9B5B677F1 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 956118696BEFBD873B47F7B1 /* Keychain.swift */; };
 		E812D6C92022529D8103C320 /* Dictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFFA2E2B36415019424CA077 /* Dictation.swift */; };
 		F44101A108AC6DE85622260F /* SkyfallRemote in Frameworks */ = {isa = PBXBuildFile; productRef = E3F574F67F7CF6549694ECE1 /* SkyfallRemote */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		1D1153CF13468A7B633DA3D9 /* ShortcutsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsView.swift; sourceTree = "<group>"; };
 		1F0D79BFEB86C7B33AC65F8B /* PairView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairView.swift; sourceTree = "<group>"; };
 		20AFD5BB56C124B41706BA64 /* remote */ = {isa = PBXFileReference; lastKnownFileType = folder; name = remote; path = ../remote; sourceTree = SOURCE_ROOT; };
+		3DB74F0F6A8EC81FC811AAD3 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
+		4444C8ADF04B87C357C05AF7 /* VideoScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoScreen.swift; sourceTree = "<group>"; };
 		8391F4E649DA64F2A70970C7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		89110526153B48C36E1C9D88 /* RemoteClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteClient.swift; sourceTree = "<group>"; };
 		956118696BEFBD873B47F7B1 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		99384541E151ABEBA8AFD35F /* Intents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intents.swift; sourceTree = "<group>"; };
+		9E2CB000FEC0262AFC9B6EBC /* MacKeyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacKeyboard.swift; sourceTree = "<group>"; };
 		C62CC9604D1104D737CC7DF8 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		C9F63255F4269688E093DFB6 /* MacScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacScreen.swift; sourceTree = "<group>"; };
 		CFFA2E2B36415019424CA077 /* Dictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation.swift; sourceTree = "<group>"; };
+		D6CD95739F4BAFE5F0681839 /* Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
 		DC50B7C45873B50950E75D81 /* ControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlView.swift; sourceTree = "<group>"; };
 		F50FBFDDA56B6E5F913874BD /* Approver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Approver.swift; sourceTree = "<group>"; };
 		F8E7BE1A8B0A4EBAA1677B23 /* SkyfallPhone.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SkyfallPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -68,9 +82,16 @@
 				F50FBFDDA56B6E5F913874BD /* Approver.swift */,
 				DC50B7C45873B50950E75D81 /* ControlView.swift */,
 				CFFA2E2B36415019424CA077 /* Dictation.swift */,
+				3DB74F0F6A8EC81FC811AAD3 /* Glass.swift */,
+				99384541E151ABEBA8AFD35F /* Intents.swift */,
 				956118696BEFBD873B47F7B1 /* Keychain.swift */,
+				D6CD95739F4BAFE5F0681839 /* Library.swift */,
+				9E2CB000FEC0262AFC9B6EBC /* MacKeyboard.swift */,
+				C9F63255F4269688E093DFB6 /* MacScreen.swift */,
 				1F0D79BFEB86C7B33AC65F8B /* PairView.swift */,
 				89110526153B48C36E1C9D88 /* RemoteClient.swift */,
+				1D1153CF13468A7B633DA3D9 /* ShortcutsView.swift */,
+				4444C8ADF04B87C357C05AF7 /* VideoScreen.swift */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -171,9 +192,16 @@
 				9F684CCBF38D1A031ACBD765 /* Approver.swift in Sources */,
 				4D7DC93154A8B2A31A6840AA /* ControlView.swift in Sources */,
 				E812D6C92022529D8103C320 /* Dictation.swift in Sources */,
+				48A7F12B810D29146A077BB1 /* Glass.swift in Sources */,
+				891D38CA74A5521E01DB6101 /* Intents.swift in Sources */,
 				C7BB6B020F58B8C9B5B677F1 /* Keychain.swift in Sources */,
+				6413A620C13405D06010843A /* Library.swift in Sources */,
+				8B62B21CBAD7B9A0B941EE49 /* MacKeyboard.swift in Sources */,
+				A7E9E20C2B114C6F7125180D /* MacScreen.swift in Sources */,
 				464989A1CD0C245FE23BB5AB /* PairView.swift in Sources */,
 				6C1AFB54E8FD5725F0D4BD8E /* RemoteClient.swift in Sources */,
+				36620C0B097850121AA033D3 /* ShortcutsView.swift in Sources */,
+				4B9CD9F4663BD273AA78AA9E /* VideoScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -28,10 +28,12 @@ struct PairView: View {
                 Label("Scan the code it shows", systemImage: "3.circle.fill")
             }
             .symbolRenderingMode(.hierarchical)
+            .padding(20)
+            .glassCard()
             Spacer()
             VStack(spacing: 14) {
                 Button(action: scan) { Text("Scan Code").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
                     .controlSize(.extraLarge)
                 PasteButton(payloadType: String.self) { texts in
                     guard let text = texts.first else { return }
@@ -43,6 +45,7 @@ struct PairView: View {
         .padding(24)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
+        .background { Backdrop() }
         .sheet(isPresented: $isScanning) {
             CodeScanner { text in
                 isScanning = false

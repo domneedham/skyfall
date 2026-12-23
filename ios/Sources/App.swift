@@ -15,10 +15,9 @@ struct SkyfallPhoneApp: App {
         }
         .onChange(of: phase, initial: true) {
             debugLog("phase: \(phase)")
-            // The Mac's screen is not sent to a phone in a pocket.
             switch phase {
-            case .active: client.connect()
-            case .background: client.disconnect()
+            case .active: client.becameActive()
+            case .background: client.wentToBackground()
             default: break
             }
         }

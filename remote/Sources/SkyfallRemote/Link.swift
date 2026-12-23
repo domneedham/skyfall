@@ -11,13 +11,13 @@ public final class RemoteLink: @unchecked Sendable {
         case ready
         /// A JSON message.
         case message(Data)
-        /// A JPEG of the screen.
-        case picture(Data)
+        /// A `VideoPacket`.
+        case video(Data)
         /// Comes once, last. The text is for the log or the person.
         case closed(String?)
     }
 
-    private enum Kind: UInt8 { case message = 0, picture = 1 }
+    private enum Kind: UInt8 { case message = 0, video = 1 }
 
     private let connection: NWConnection
     private let queue: DispatchQueue
@@ -96,7 +96,7 @@ public final class RemoteLink: @unchecked Sendable {
         send(.message, body, last: false)
     }
 
-    public func sendPicture(_ jpeg: Data) { send(.picture, jpeg, last: false) }
+    public func sendVideo(_ packet: Data) { send(.video, packet, last: false) }
 
     /// Say why, then hang up.
     public func close(with message: some Encodable) {
@@ -126,7 +126,7 @@ public final class RemoteLink: @unchecked Sendable {
             }
             connection.receive(minimumIncompleteLength: length, maximumLength: length) { [self] body, _, _, error in
                 guard let body, body.count == length else { return finish(error?.localizedDescription) }
-                handler?(kind == .message ? .message(body) : .picture(body))
+                handler?(kind == .message ? .message(body) : .video(body))
                 if !isClosed { receive() }
             }
         }

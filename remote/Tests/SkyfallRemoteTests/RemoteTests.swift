@@ -45,7 +45,7 @@ import Testing
             link.start { event in
                 if case .message(let body) = event, let text = try? JSONDecoder().decode(String.self, from: body) {
                     link.send(text)
-                    link.sendPicture(Data(repeating: 7, count: 3_000_000))
+                    link.sendVideo(Data(repeating: 7, count: 3_000_000))
                 }
             }
         }
@@ -75,7 +75,7 @@ import Testing
             switch event {
             case .ready: link.send("hello")
             case .message(let body): text = try JSONDecoder().decode(String.self, from: body)
-            case .picture(let data):
+            case .video(let data):
                 #expect(text == "hello")
                 #expect(data == Data(repeating: 7, count: 3_000_000))
                 link.close()

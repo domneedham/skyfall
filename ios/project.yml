@@ -27,6 +27,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Skyfall
+        CFBundleName: Skyfall
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -36,7 +37,7 @@ targets:
           - CFBundleURLName: pairing
             CFBundleURLSchemes: [skyfall-remote]
         NSCameraUsageDescription: Scans the pairing code on your Mac.
-        NSMicrophoneUsageDescription: Listens while you hold the microphone button, to turn what you say into a request.
+        NSMicrophoneUsageDescription: Listens after you use the microphone button, to turn what you say into a request.
         NSSpeechRecognitionUsageDescription: Turns what you say into a request for your Mac.
         NSFaceIDUsageDescription: Confirms that it is you who allows a step on your Mac.
         NSLocalNetworkUsageDescription: Connects to your Mac on this network.

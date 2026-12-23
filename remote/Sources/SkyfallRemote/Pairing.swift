@@ -28,7 +28,7 @@ public struct Pairing: Codable, Equatable, Sendable {
         Pairing(id: UUID().uuidString, key: randomBytes(32), macName: macName, port: port, hosts: hosts)
     }
 
-    static func randomBytes(_ count: Int) -> Data {
+    public static func randomBytes(_ count: Int) -> Data {
         var bytes = [UInt8](repeating: 0, count: count)
         guard SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess else {
             fatalError("no random numbers")

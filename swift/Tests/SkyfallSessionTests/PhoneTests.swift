@@ -1,6 +1,8 @@
+import CoreMedia
 import CryptoKit
 import Foundation
 import Testing
+import VideoToolbox
 import SkyfallCore
 import SkyfallRemote
 @testable import SkyfallPhone
@@ -12,7 +14,7 @@ private final class Phone: @unchecked Sendable {
     private let link: RemoteLink
     private let lock = NSLock()
     private var received: [MacMessage] = []
-    private var pictures: [Data] = []
+    private var pictures: [VideoPacket] = []
     private var closed = false
 
     init(_ pairing: Pairing, key: P256.Signing.PrivateKey = .init(), greets: Bool = true) {
@@ -24,7 +26,7 @@ private final class Phone: @unchecked Sendable {
             case .ready:
                 if greets { link.send(PhoneMessage.hello(version: Remote.version, device: "Test phone", publicKey: publicKey)) }
             case .message(let body): self?.with { $0.received.append(try! JSONDecoder().decode(MacMessage.self, from: body)) }
-            case .picture(let data): self?.with { $0.pictures.append(data) }
+            case .video(let data): self?.with { $0.pictures.append(VideoPacket(data: data)!) }
             case .closed: self?.with { $0.closed = true }
             }
         }
@@ -52,8 +54,56 @@ private final class Phone: @unchecked Sendable {
     var refusal: String? { with { $0.received.lazy.compactMap { if case .refused(let text) = $0 { text } else { nil } }.first } }
     var isWelcome: Bool { with { $0.received.contains { if case .welcome = $0 { true } else { false } } } }
     var messages: [MacMessage] { with { $0.received } }
-    var pictureCount: Int { with { $0.pictures.count } }
+    var packets: [VideoPacket] { with { $0.pictures } }
+    var isUnlocked: Bool { messages.contains(.controlUnlocked) }
+    var challenge: Data? {
+        with { $0.received.lazy.compactMap { if case .welcome(_, _, let challenge) = $0 { challenge } else { nil } }.first }
+    }
+
+    func unlock(key: P256.Signing.PrivateKey? = nil, challenge: Data? = nil) throws {
+        let bytes = Remote.controlBytes(challenge ?? self.challenge!)
+        send(.unlockControl(signature: try (key ?? self.key).signature(for: bytes).derRepresentation))
+    }
     var isClosed: Bool { with { $0.closed } }
+}
+
+private final class FakeFeed: VideoFeed, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values = (width: 0, acks: [UInt32](), restarts: 0, stopped: false)
+    private var end: (@Sendable (String) -> Void)?
+
+    var width: Int { lock.withLock { values.width } }
+    var acks: [UInt32] { lock.withLock { values.acks } }
+    var restarts: Int { lock.withLock { values.restarts } }
+    var isStopped: Bool { lock.withLock { values.stopped } }
+
+    func start(maxWidth: Int, onPacket: @escaping @Sendable (VideoPacket) -> Void, onEnd: @escaping @Sendable (String) -> Void) {
+        lock.withLock { values.width = maxWidth; end = onEnd }
+        onPacket(VideoPacket(id: UInt32(maxWidth), parameterSets: [Data([1])], body: Data([2])))
+    }
+    func acknowledge(_ id: UInt32) { lock.withLock { values.acks.append(id) } }
+    func restart() { lock.withLock { values.restarts += 1 } }
+    func stop() { lock.withLock { values.stopped = true } }
+    func breakDown() { lock.withLock { end }?("broken") }
+}
+
+private final class Feeds: @unchecked Sendable {
+    private let lock = NSLock()
+    private var made: [FakeFeed] = []
+    var all: [FakeFeed] { lock.withLock { made } }
+    func new() -> FakeFeed { lock.withLock { made.append(FakeFeed()); return made.last! } }
+}
+
+private final class FakeInput: DirectInput, @unchecked Sendable {
+    private let lock = NSLock()
+    private var log: [String] = []
+    var problem: String? { nil }
+    var done: [String] { lock.withLock { log } }
+    private func add(_ text: String) { lock.withLock { log.append(text) } }
+    func pointer(_ action: PointerAction) { add("\(action)") }
+    func type(_ text: String) { add("type \(text)") }
+    func press(_ key: RemoteKey) { add("press \(key.modifiers.joined()) \(key.key)") }
+    func release() {}
 }
 
 private func eventually(_ what: String, _ condition: () -> Bool) async throws {
@@ -70,6 +120,8 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         let server: PhoneServer
         let url: URL
         let locked: Locked
+        let feeds = Feeds()
+        let input = FakeInput()
 
         final class Locked: @unchecked Sendable { var value = false }
 
@@ -83,7 +135,7 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
             server = PhoneServer(
                 // Below the ports the system hands out.
                 url: url, port: UInt16.random(in: 20_000...30_000),
-                picture: { Data("picture \($0)".utf8) }, isLocked: { locked.value }
+                video: { [feeds] in feeds.new() }, input: input, isLocked: { locked.value }
             )
             server.session = harness.session
             server.newPairing()
@@ -213,23 +265,77 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(setup.harness.postedAnything())
     }
 
-    @Test("Pictures come one per request; a locked Mac shows and does nothing")
-    func pictures() async throws {
+    @Test("The screen is shown on request, in another size on request, and never while locked")
+    func video() async throws {
         let setup = try Setup(policy: .always)
         let phone = try await setup.phone()
-        phone.send(.frame(maxWidth: 1000))
-        try await eventually("picture") { phone.pictureCount == 1 }
-        phone.send(.frame(maxWidth: 1000))
-        try await eventually("unchanged") { phone.messages.contains(.frameUnchanged) }
-        #expect(phone.pictureCount == 1)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(setup.feeds.all.isEmpty)
+        phone.send(.startVideo(maxWidth: 1920))
+        try await eventually("packet") { phone.packets.map(\.id) == [1920] }
+        phone.send(.videoAck(id: 1920))
+        phone.send(.videoRestart)
+        try await eventually("ack") { setup.feeds.all[0].acks == [1920] && setup.feeds.all[0].restarts == 1 }
+        phone.send(.startVideo(maxWidth: 1920))
+        phone.send(.startVideo(maxWidth: 99_999))
+        try await eventually("larger") { phone.packets.map(\.id) == [1920, 3840] }
+        #expect(setup.feeds.all[0].isStopped)
+        #expect(!setup.feeds.all[1].isStopped)
 
         setup.locked.value = true
-        phone.send(.frame(maxWidth: 1000))
         phone.send(.submit(text: "click Search"))
-        try await eventually("locked") { phone.notices.count == 1 && phone.status?.isLocked == true }
-        #expect(phone.messages.contains { if case .frameUnavailable = $0 { true } else { false } })
-        #expect(phone.pictureCount == 1)
+        try await eventually("locked") { setup.feeds.all[1].isStopped && phone.notices.count == 1 && phone.status?.isLocked == true }
         #expect(!setup.harness.postedAnything())
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(setup.feeds.all.count == 2)
+        setup.locked.value = false
+        try await eventually("back") { setup.feeds.all.count == 3 }
+
+        setup.feeds.all[2].breakDown()
+        try await eventually("reason") { phone.messages.contains(.videoUnavailable("broken")) }
+        phone.send(.stopVideo)
+        setup.server.stop()
+        try await eventually("closed") { phone.isClosed }
+    }
+
+    @Test("Mouse and keyboard need a signature for this connection, and an unlocked Mac")
+    func control() async throws {
+        let setup = try Setup()
+        let phone = try await setup.phone()
+        phone.send(.pointer(.click(x: 0.5, y: 0.5, count: 1)))
+        phone.send(.type(text: "rm"))
+        phone.send(.press(RemoteKey("return")))
+        try phone.unlock(key: P256.Signing.PrivateKey())
+        try phone.unlock(challenge: Data(repeating: 0, count: 32))
+        try await eventually("refused") { phone.notices.count == 5 }
+        #expect(setup.input.done.isEmpty)
+        #expect(!phone.isUnlocked)
+
+        let first = phone.challenge!
+        try phone.unlock()
+        try await eventually("unlocked") { phone.isUnlocked }
+        phone.send(.type(text: "hello"))
+        phone.send(.press(RemoteKey("s", ["command"])))
+        try await eventually("typed") { setup.input.done == ["type hello", "press command s"] }
+        setup.locked.value = true
+        phone.send(.type(text: "secret"))
+        try await eventually("locked") { phone.notices.count == 6 }
+        setup.locked.value = false
+
+        // A new connection starts without control, and the old yes is no use.
+        let again = try await setup.phone(key: phone.key)
+        again.send(.type(text: "again"))
+        try again.unlock(challenge: first)
+        try await eventually("refused again") { again.notices.count == 2 }
+        #expect(setup.input.done.count == 2)
+    }
+
+    @Test("Places stay on the display")
+    func places() {
+        let bounds = CGRect(x: 100, y: 50, width: 1000, height: 500)
+        #expect(MacInput.place(0.5, 0.5, in: bounds) == CGPoint(x: 600, y: 300))
+        #expect(MacInput.place(-3, 9, in: bounds) == CGPoint(x: 100, y: 549))
+        #expect(MacInput.place(.nan, .infinity, in: bounds) == CGPoint(x: 100, y: 50))
     }
 
     @Test("Questions wait longer only while a phone is connected")
@@ -245,4 +351,93 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         ("100.64.0.1", true), ("100.127.255.1", true), ("100.128.0.1", false), ("192.168.1.2", false), ("mac.local", false),
     ])
     func tailscale(host: String, isTailscale: Bool) { #expect(MacAddresses.isTailscale(host) == isTailscale) }
+}
+
+/// Encoder, packets and the phone's decoder together.
+@Suite(.serialized, .timeLimit(.minutes(1))) struct VideoTests {
+    private final class Packets: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [VideoPacket] = []
+        var all: [VideoPacket] { lock.withLock { list } }
+        func add(_ packet: VideoPacket) { lock.withLock { list.append(packet) } }
+    }
+
+    /// Left half `left`, right half `right` bright.
+    private func picture(_ left: UInt8, _ right: UInt8) -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(
+            nil, 640, 360, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer
+        )
+        let picture = buffer!
+        CVPixelBufferLockBaseAddress(picture, [])
+        let row = CVPixelBufferGetBytesPerRowOfPlane(picture, 0)
+        let luma = CVPixelBufferGetBaseAddressOfPlane(picture, 0)!.assumingMemoryBound(to: UInt8.self)
+        for y in 0..<360 { for x in 0..<640 { luma[y * row + x] = x < 320 ? left : right } }
+        memset(CVPixelBufferGetBaseAddressOfPlane(picture, 1)!, 128, CVPixelBufferGetBytesPerRowOfPlane(picture, 1) * 180)
+        CVPixelBufferUnlockBaseAddress(picture, [])
+        return picture
+    }
+
+    private func brightness(_ picture: CVPixelBuffer) -> [Int] {
+        CVPixelBufferLockBaseAddress(picture, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
+        let row = CVPixelBufferGetBytesPerRowOfPlane(picture, 0)
+        let luma = CVPixelBufferGetBaseAddressOfPlane(picture, 0)!.assumingMemoryBound(to: UInt8.self)
+        return [Int(luma[180 * row + 100]), Int(luma[180 * row + 540])]
+    }
+
+    @Test("Pictures arrive as they were, and stop while nobody acknowledges them")
+    func roundTrip() async throws {
+        let packets = Packets()
+        let encoder = VideoEncoder { packets.add(VideoPacket(data: $0.data)!) }
+        for step in 0..<12 {
+            nonisolated(unsafe) let next = picture(UInt8(40 + step * 10), 200)
+            encoder.queue.sync { encoder.add(next) }
+        }
+        try await eventually("four packets") { packets.all.count == VideoEncoder.ahead }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(packets.all.count == VideoEncoder.ahead)
+        #expect(packets.all.map(\.isKeyframe) == [true, false, false, false])
+
+        // The newest picture was kept, those between were skipped.
+        encoder.acknowledge(packets.all.last!.id)
+        try await eventually("the last picture") { packets.all.count > VideoEncoder.ahead }
+        encoder.restart()
+        try await eventually("a new start") { packets.all.last!.isKeyframe }
+
+        var format: CMVideoFormatDescription?
+        var session: VTDecompressionSession?
+        var shown: [[Int]] = []
+        for packet in packets.all {
+            if let new = packet.format() {
+                format = new
+                if session == nil {
+                    VTDecompressionSessionCreate(
+                        allocator: nil, formatDescription: new, decoderSpecification: nil,
+                        imageBufferAttributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange] as CFDictionary,
+                        outputCallback: nil, decompressionSessionOut: &session
+                    )
+                }
+            }
+            let current = try #require(format)
+            let sample = try #require(packet.sampleBuffer(current))
+            let decoder = try #require(session)
+            nonisolated(unsafe) var result: [Int]?
+            VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { _, _, picture, _, _ in
+                result = picture.map { brightness($0) }
+            }
+            VTDecompressionSessionWaitForAsynchronousFrames(decoder)
+            shown.append(try #require(result))
+        }
+        for (got, wanted) in zip(shown.last!, [150, 200]) { #expect(abs(got - wanted) <= 4, "\(shown)") }
+        encoder.stop()
+    }
+
+    @Test("Damaged packets are refused")
+    func damaged() {
+        let whole = VideoPacket(id: 7, parameterSets: [Data([1, 2]), Data([3])], body: Data([4, 5])).data
+        #expect(VideoPacket(data: whole)?.body == Data([4, 5]))
+        for length in 0..<(whole.count - 1) { #expect(VideoPacket(data: whole.prefix(length)) == nil) }
+    }
 }

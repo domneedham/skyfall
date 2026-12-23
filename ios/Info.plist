@@ -13,7 +13,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>$(PRODUCT_NAME)</string>
+	<string>Skyfall</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -40,7 +40,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connects to your Mac on this network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Listens while you hold the microphone button, to turn what you say into a request.</string>
+	<string>Listens after you use the microphone button, to turn what you say into a request.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turns what you say into a request for your Mac.</string>
 	<key>UILaunchScreen</key>

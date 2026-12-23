@@ -14,8 +14,44 @@ public enum PhoneMessage: Codable, Equatable, Sendable {
     /// it can only make less happen.
     case decline(questionID: String)
     case approve(questionID: String, choice: Approval, signature: Data)
-    /// Ask for one picture of the screen, at most this many pixels wide.
-    case frame(maxWidth: Int)
+    /// Show the screen, at most this many pixels wide. Again with another
+    /// width to change it.
+    case startVideo(maxWidth: Int)
+    case stopVideo
+    /// Got this packet. The Mac sends only a few ahead of it, so a slow
+    /// network gets fewer pictures and not later ones.
+    case videoAck(id: UInt32)
+    /// The picture is broken: start over with a complete one.
+    case videoRestart
+    /// Take the mouse and keyboard. The signature is over `Remote.controlBytes`.
+    case unlockControl(signature: Data)
+    case pointer(PointerAction)
+    case type(text: String)
+    case press(RemoteKey)
+}
+
+/// The person's own hand on the Mac. Places are fractions of the display.
+public enum PointerAction: Codable, Equatable, Sendable {
+    /// `count` 2 is the second click of a double-click.
+    case click(x: Double, y: Double, count: Int)
+    case rightClick(x: Double, y: Double)
+    case down(x: Double, y: Double)
+    case drag(x: Double, y: Double)
+    case up(x: Double, y: Double)
+    /// How far the content moves with the finger, as a fraction of the display's height.
+    case scroll(x: Double, y: Double, dx: Double, dy: Double)
+}
+
+public struct RemoteKey: Codable, Equatable, Sendable {
+    /// One character, or return, escape, delete, tab, space, up, down, left, right.
+    public var key: String
+    /// command, shift, option, control
+    public var modifiers: [String]
+
+    public init(_ key: String, _ modifiers: [String] = []) {
+        self.key = key
+        self.modifiers = modifiers
+    }
 }
 
 public enum Approval: String, Codable, Sendable { case once, always }
@@ -23,18 +59,30 @@ public enum Approval: String, Codable, Sendable { case once, always }
 /// Mac to phone.
 public enum MacMessage: Codable, Equatable, Sendable {
     /// `hosts`: where the Mac can be reached now; they change over time.
-    case welcome(macName: String, hosts: [String])
+    /// `challenge`: random, to be signed for `unlockControl`.
+    case welcome(macName: String, hosts: [String], challenge: Data)
     /// The connection ends after this.
     case refused(String)
     case status(RemoteStatus)
     /// Something the phone asked for was not done.
     case notice(String)
-    /// The screen is as in the last picture.
-    case frameUnchanged
-    case frameUnavailable(String)
+    case videoUnavailable(String)
+    case controlUnlocked
 }
 
-public enum Remote { public static let version = 1 }
+public enum Remote {
+    public static let version = 2
+
+    /// What the phone signs to take the mouse and keyboard on this connection.
+    public static func controlBytes(_ challenge: Data) -> Data { Data("skyfall-control-1".utf8) + challenge }
+
+    public static func mayControl(_ signature: Data, challenge: Data, publicKey: Data) -> Bool {
+        guard let key = try? P256.Signing.PublicKey(x963Representation: publicKey),
+            let signature = try? P256.Signing.ECDSASignature(derRepresentation: signature)
+        else { return false }
+        return key.isValidSignature(signature, for: controlBytes(challenge))
+    }
+}
 
 public struct RemoteStep: Codable, Equatable, Sendable {
     public enum Status: String, Codable, Sendable { case done, current, upcoming }
@@ -92,6 +140,8 @@ public struct RemoteStatus: Codable, Equatable, Sendable {
     public enum Phase: String, Codable, Sendable { case idle, working, asking, paused, done, stopped, failed }
     public var phase = Phase.idle
     public var request: String?
+    /// Tells two requests with the same words apart.
+    public var requestID: String?
     public var app: String?
     public var steps: [RemoteStep] = []
     /// One line about what goes on, or went wrong.

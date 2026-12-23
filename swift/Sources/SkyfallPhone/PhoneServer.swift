@@ -11,6 +11,7 @@ import SkyfallSession
 // public key, and no other is let in. What it asks for goes through the same
 // session as a request typed at the Mac, with the same questions. A yes needs
 // a signature over exactly the question asked, by a key that takes Face ID.
+// So does taking the mouse and keyboard, once for each connection.
 // ---------------------------------------------------------------------------
 
 public final class PhoneServer: @unchecked Sendable {
@@ -31,7 +32,8 @@ public final class PhoneServer: @unchecked Sendable {
 
     private let url: URL
     private let port: UInt16
-    private let picture: @Sendable (Int) async -> Data?
+    private let video: @Sendable () -> any VideoFeed
+    private let input: any DirectInput
     private let isLocked: @Sendable () -> Bool
     private let lock = NSLock()
     // Behind `lock`.
@@ -41,17 +43,24 @@ public final class PhoneServer: @unchecked Sendable {
     private var active: RemoteLink?
     private weak var sessionValue: SkyfallSession?
     private var asked: Asked?
+    /// Of the active connection.
+    private var challenge = Data()
+    private var mayControl = false
+    private var videoWidth: Int?
+    private var feed: (any VideoFeed)?
+    private var videoWaitsUntil = Date.distantPast
     private var awake: (any NSObjectProtocol)?
     private var onChange: (@Sendable (State) -> Void)?
 
     public init(
         url: URL = PhoneRecord.defaultURL(), port: UInt16 = Pairing.defaultPort,
-        picture: @escaping @Sendable (Int) async -> Data?,
-        isLocked: @escaping @Sendable () -> Bool = { ScreenPicture.screenIsLocked }
+        video: @escaping @Sendable () -> any VideoFeed = { ScreenVideo() }, input: any DirectInput = MacInput(),
+        isLocked: @escaping @Sendable () -> Bool = { ScreenVideo.screenIsLocked }
     ) {
         self.url = url
         self.port = port
-        self.picture = picture
+        self.video = video
+        self.input = input
         self.isLocked = isLocked
         state.record = PhoneRecord.load(url)
     }
@@ -178,7 +187,6 @@ public final class PhoneServer: @unchecked Sendable {
         }
         Task { [weak self] in
             var reporting: Task<Void, Never>?
-            var lastPicture: Data?
             for await event in events {
                 guard let self else { break }
                 guard case .message(let body) = event else { continue }
@@ -191,12 +199,7 @@ public final class PhoneServer: @unchecked Sendable {
                     reporting = Task { [weak self] in await self?.report(to: link) }
                     continue
                 }
-                if case .frame(let width) = message {
-                    // In turn with the other messages, but those take no time.
-                    lastPicture = await self.sendPicture(width, to: link, last: lastPicture)
-                } else {
-                    self.handle(message, link)
-                }
+                self.handle(message, link)
             }
             patience.cancel()
             reporting?.cancel()
@@ -227,33 +230,49 @@ public final class PhoneServer: @unchecked Sendable {
             record.phoneName = String(device.filter { !$0.isNewline }.prefix(40))
             save(record)
         }
-        let old = withLock { () -> RemoteLink? in
-            defer { active = link; asked = nil }
+        let challenge = Pairing.randomBytes(32)
+        let (old, oldFeed) = withLock { () -> (RemoteLink?, (any VideoFeed)?) in
+            defer {
+                active = link
+                asked = nil
+                self.challenge = challenge
+                mayControl = false
+                videoWidth = nil
+                feed = nil
+                videoWaitsUntil = .distantPast
+            }
             if awake == nil {
                 awake = ProcessInfo.processInfo.beginActivity(
                     options: [.userInitiated, .idleDisplaySleepDisabled], reason: "An iPhone shows this screen"
                 )
             }
-            return active
+            return (active, feed)
         }
         old?.close()
+        oldFeed?.stop()
+        input.release()
         real(session)?.phoneIsConnected = true
         change { $0.isConnected = true }
-        link.send(MacMessage.welcome(macName: MacAddresses.macName, hosts: MacAddresses.current()))
+        link.send(MacMessage.welcome(macName: MacAddresses.macName, hosts: MacAddresses.current(), challenge: challenge))
         return true
     }
 
     private func ended(_ link: RemoteLink) {
-        let wasActive = withLock { () -> Bool in
+        let (wasActive, oldFeed) = withLock { () -> (Bool, (any VideoFeed)?) in
             links[ObjectIdentifier(link)] = nil
-            guard active === link else { return false }
+            guard active === link else { return (false, nil) }
+            defer { feed = nil }
             active = nil
             asked = nil
+            mayControl = false
+            videoWidth = nil
             if let awake { ProcessInfo.processInfo.endActivity(awake) }
             awake = nil
-            return true
+            return (true, feed)
         }
         guard wasActive else { return }
+        oldFeed?.stop()
+        input.release()
         real(session)?.phoneIsConnected = false
         change { $0.isConnected = false }
     }
@@ -262,9 +281,52 @@ public final class PhoneServer: @unchecked Sendable {
 
     private func handle(_ message: PhoneMessage, _ link: RemoteLink) {
         func notice(_ text: String) { link.send(MacMessage.notice(text)) }
+        switch message {
+        case .startVideo(let width):
+            let width = min(max(width, 320), 3840)
+            let old = withLock { () -> (any VideoFeed)? in
+                guard videoWidth != width else { return nil }
+                defer { feed = nil }
+                videoWidth = width
+                videoWaitsUntil = .distantPast
+                return feed
+            }
+            old?.stop()
+            return updateVideo(link)
+        case .stopVideo:
+            let old = withLock { () -> (any VideoFeed)? in
+                defer { feed = nil }
+                videoWidth = nil
+                return feed
+            }
+            old?.stop()
+            return
+        case .videoAck(let id): withLock { feed }?.acknowledge(id); return
+        case .videoRestart: withLock { feed }?.restart(); return
+        case .unlockControl(let signature):
+            let (challenge, key) = withLock { (challenge, state.record?.phoneKey) }
+            guard let key, Remote.mayControl(signature, challenge: challenge, publicKey: key) else {
+                return notice("The approval could not be checked, so you can\u{2019}t control the Mac.")
+            }
+            withLock { mayControl = true }
+            return link.send(MacMessage.controlUnlocked)
+        case .pointer, .type, .press:
+            guard withLock({ mayControl }) else { return notice("Controlling the Mac needs Face ID first.") }
+            guard !isLocked() else { return notice("The Mac is locked. Unlock it first.") }
+            if let problem = input.problem { return notice(problem) }
+            takeOver()
+            switch message {
+            case .pointer(let action): input.pointer(action)
+            case .type(let text): input.type(String(text.prefix(2000)))
+            case .press(let key): input.press(key)
+            default: break
+            }
+            return
+        default: break
+        }
         guard let session, let real = real(session) else { return notice("Skyfall is still starting.") }
         switch message {
-        case .hello, .frame: break
+        case .hello, .startVideo, .stopVideo, .videoAck, .videoRestart, .unlockControl, .pointer, .type, .press: break
         case .submit(let text):
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, text.count <= 2000 else { return notice("Say it in up to 2000 characters.") }
@@ -294,17 +356,47 @@ public final class PhoneServer: @unchecked Sendable {
         }
     }
 
-    private func sendPicture(_ width: Int, to link: RemoteLink, last: Data?) async -> Data? {
-        guard !isLocked() else {
-            link.send(MacMessage.frameUnavailable("The Mac is locked."))
-            return nil
+    /// Two hands on one mouse: a request that is clicking right now stops when
+    /// the person does something, as it does for the Mac's own mouse.
+    private func takeOver() {
+        guard let session else { return }
+        let snapshot = session.snapshot
+        if snapshot.request != nil, snapshot.response == nil, !snapshot.confirming, !snapshot.paused { session.globalStop() }
+    }
+
+    // MARK: Video
+
+    /// Start what should run and does not; end what should not.
+    private func updateVideo(_ link: RemoteLink) {
+        let locked = isLocked()
+        let (old, start) = withLock { () -> ((any VideoFeed)?, (any VideoFeed, Int)?) in
+            guard active === link, let width = videoWidth else { return (nil, nil) }
+            if locked {
+                defer { feed = nil }
+                return (feed, nil)
+            }
+            guard feed == nil, Date() >= videoWaitsUntil else { return (nil, nil) }
+            let new = video()
+            feed = new
+            return (nil, (new, width))
         }
-        guard let jpeg = await picture(min(max(width, 320), 3840)) else {
-            link.send(MacMessage.frameUnavailable("Skyfall needs the Screen Recording permission on the Mac."))
-            return nil
+        if let old {
+            old.stop()
+            link.send(MacMessage.videoUnavailable("The Mac is locked."))
         }
-        if jpeg == last { link.send(MacMessage.frameUnchanged) } else { link.sendPicture(jpeg) }
-        return jpeg
+        guard let (new, width) = start else { return }
+        new.start(maxWidth: width) { [weak link] in
+            link?.sendVideo($0.data)
+        } onEnd: { [weak self, weak new, weak link] why in
+            guard let self, let link else { return }
+            let wasCurrent = self.withLock { () -> Bool in
+                guard let new, self.feed === new else { return false }
+                self.feed = nil
+                self.videoWaitsUntil = Date().addingTimeInterval(2)
+                return true
+            }
+            if wasCurrent { link.send(MacMessage.videoUnavailable(why)) }
+        }
     }
 
     // MARK: Status
@@ -316,6 +408,7 @@ public final class PhoneServer: @unchecked Sendable {
             let status = status()
             if status != last { link.send(MacMessage.status(status)) }
             last = status
+            updateVideo(link)
             try? await Task.sleep(for: .milliseconds(100))
         }
     }
@@ -368,7 +461,9 @@ extension RemoteQuestion {
     init?(_ snapshot: SessionSnapshot, _ open: OpenQuestion) {
         guard snapshot.confirming, snapshot.permission == open.app, let details = snapshot.confirmDetails else { return nil }
         self.init(
-            id: UUID().uuidString, title: open.app?.question ?? "Do this?", detail: details.summary,
+            id: UUID().uuidString, title: open.app?.question ?? "Do this?",
+            // Not "Open Notes in Notes".
+            detail: details.target == details.app ? "\(details.action) \(details.app)" : details.summary,
             isRisky: open.app == nil, canAlwaysAllow: open.app?.bundleId != nil
         )
     }
@@ -391,6 +486,7 @@ extension RemoteStatus {
             snapshot.paused ? .paused : .working
         }
         request = snapshot.request?.text
+        requestID = snapshot.request?.id
         app = snapshot.target?.appName
         steps = snapshot.steps.map {
             let status: RemoteStep.Status = switch $0.status {

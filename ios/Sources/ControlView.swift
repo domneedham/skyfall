@@ -4,35 +4,56 @@ import SwiftUI
 /// The Mac's screen, what Skyfall is doing, and the way to ask for something.
 struct ControlView: View {
     @Bindable var client: RemoteClient
+    @State private var library = Library.shared
+    @State private var launch = Launch.shared
     @State private var dictation = Dictation()
     @State private var draft = ""
     @State private var confirmsUnpair = false
+    @State private var editsShortcuts = false
+    /// A new shortcut made from an old request.
+    @State private var newShortcut: MacShortcut?
     /// Only the Mac's screen, sideways, with what is needed on top of it.
     @State private var isFull = false
+    @State private var isZoomed = false
+    /// The phone's keyboard types on the Mac.
+    @State private var typesOnMac = false
     @FocusState private var isTyping: Bool
     @Environment(\.verticalSizeClass) private var height
+    @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         NavigationStack {
             layout
-                .background(Color.black)
+                .background { Backdrop() }
                 .navigationTitle(client.pairing?.macName ?? "Mac")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(isFull ? .hidden : .visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { ConnectionDot(connection: client.connection) }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu("More", systemImage: "ellipsis") {
-                            Button("Reconnect", systemImage: "arrow.clockwise") { client.retry() }
-                            Button("Unpair\u{2026}", systemImage: "xmark.circle", role: .destructive) { confirmsUnpair = true }
-                        }
-                    }
+                    ToolbarItem(placement: .topBarTrailing) { menu }
                 }
         }
+        .background { MacKeyboard(isOn: $typesOnMac, send: client.act).frame(width: 1, height: 1) }
         .statusBarHidden(isFull)
         .persistentSystemOverlays(isFull ? .hidden : .automatic)
-        .onChange(of: isFull) { turn() }
+        .onChange(of: isFull) {
+            isZoomed = false
+            turn()
+        }
+        .onChange(of: isFull || isZoomed) { client.setDetail(isFull || isZoomed) }
+        .onChange(of: client.isInControl) { if !client.isInControl { typesOnMac = false } }
+        .onChange(of: isConnected && phase == .active, initial: true) { _, stays in
+            // Someone who watches the Mac does not touch the phone.
+            UIApplication.shared.isIdleTimerDisabled = stays
+        }
+        .onChange(of: phase) { if phase == .background { dictation.cancel() } }
+        .onChange(of: launch.wish) { grant() }
+        .onChange(of: client.connection, initial: true) { grant() }
+        .sheet(isPresented: $editsShortcuts) { ShortcutsView(library: library) }
+        .sheet(item: $newShortcut) { shortcut in
+            NavigationStack { ShortcutEditor(shortcut: shortcut) { library.shortcuts.append($0) } }
+        }
         .confirmationDialog("Unpair this Mac?", isPresented: $confirmsUnpair, titleVisibility: .visible) {
             Button("Unpair", role: .destructive) { client.unpair() }
         } message: { Text("You need a new code from the Mac to connect again.") }
@@ -49,50 +70,187 @@ struct ControlView: View {
     }
 
     private var message: String? { client.notice ?? dictation.problem }
+    private var isConnected: Bool { client.connection == .connected }
+
+    private var menu: some View {
+        Menu("More", systemImage: "ellipsis") {
+            Button("Shortcuts\u{2026}", systemImage: "bolt") { editsShortcuts = true }
+            Button("Clear Recent Requests", systemImage: "clock.badge.xmark") { library.clearHistory() }
+                .disabled(library.history.isEmpty)
+            Divider()
+            Button("Reconnect", systemImage: "arrow.clockwise") { client.retry() }
+            Button("Unpair\u{2026}", systemImage: "xmark.circle", role: .destructive) { confirmsUnpair = true }
+        }
+    }
+
+    // MARK: Layout
 
     @ViewBuilder private var layout: some View {
         if isFull {
             screen
-                .ignoresSafeArea()
-                .overlay(alignment: .bottom) { floating }
+                .background(.black)
+                // Not the keyboard: the screen makes room for it.
+                .ignoresSafeArea(.container)
+                .overlay(alignment: .bottom) { if !typesOnMac { floating.environment(\.isOverPicture, true) } }
                 .overlay(alignment: .topTrailing) {
-                    RoundButton(title: "Exit Full Screen", symbol: "arrow.down.right.and.arrow.up.left") { isFull = false }
-                        .padding(12)
+                    GlassEffectContainer(spacing: 8) { VStack(spacing: 10) {
+                        RoundButton(title: "Exit Full Screen", symbol: "arrow.down.right.and.arrow.up.left") { isFull = false }
+                        controlButtons
+                    } }
+                    .environment(\.isOverPicture, true)
+                    .padding(12)
                 }
         } else if height == .compact {
             HStack(spacing: 0) {
-                screenWithButton
-                controls.frame(width: 320)
+                screen.background(.black).clipShape(.rect(cornerRadius: 22)).overlay(alignment: .bottom) { strip }
+                activity.frame(width: 320)
             }
         } else {
-            VStack(spacing: 0) {
-                screenWithButton
-                controls
+            GeometryReader { space in
+                VStack(spacing: 0) {
+                    screen
+                        .frame(height: screenHeight(in: space.size))
+                        .background(.black)
+                        .clipShape(.rect(cornerRadius: 22))
+                        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.12)).allowsHitTesting(false) }
+                        .padding(.horizontal, 8)
+                    strip
+                    activity
+                }
+            }
+            .animation(.snappy, value: isZoomed)
+        }
+    }
+
+    /// As high as the picture is, and higher when there is more of it to see.
+    private func screenHeight(in space: CGSize) -> CGFloat {
+        let size = client.screen.size ?? CGSize(width: 16, height: 10)
+        var height = (space.width - 16) * size.height / max(size.width, 1)
+        if isZoomed { height = max(height, 320) }
+        if screenProblem != nil { height = max(height, 240) }
+        // The buttons under it, and what floats at the bottom.
+        return min(height, max(120, space.height - (typesOnMac ? 56 : 180)))
+    }
+
+    private var screen: some View {
+        MacScreen(
+            screen: client.screen, isInControl: client.isInControl, act: { client.act(.pointer($0)) }, zoomed: { isZoomed = $0 }
+        )
+        .overlay {
+            if let problem = screenProblem {
+                ContentUnavailableView {
+                    Label(problem.title, systemImage: problem.symbol)
+                } description: { Text(problem.detail) } actions: {
+                    if !isConnected, client.connection != .connecting {
+                        Button("Try Again") { client.retry() }.buttonStyle(.glass)
+                    }
+                }
+                .background(.black.opacity(0.75))
             }
         }
     }
 
-    private var screenWithButton: some View {
-        screen.overlay(alignment: .bottomTrailing) {
-            if client.picture != nil, client.connection == .connected {
-                RoundButton(title: "Full Screen", symbol: "arrow.up.left.and.arrow.down.right") {
-                    isTyping = false
-                    isFull = true
+    private var screenProblem: (title: String, detail: String, symbol: String)? {
+        switch client.connection {
+        case .off, .connecting: client.screen.size == nil ? ("Connecting", "Looking for your Mac\u{2026}", "wifi") : nil
+        case .lost(let why): ("Not Connected", why, "wifi.slash")
+        case .refused(let why): ("Not Paired", why, "lock.slash")
+        case .connected: client.pictureProblem.map { ("No Picture", $0, "eye.slash") }
+        }
+    }
+
+    /// Under the picture: what touches do, and how to change that.
+    private var strip: some View {
+        HStack(spacing: 10) {
+            Text(client.isInControl ? "Tap to click, hold for right-click, hold and move to drag" : "Pinch to zoom")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 10) {
+                    controlButtons
+                    RoundButton(title: "Full Screen", symbol: "arrow.up.left.and.arrow.down.right") {
+                        isTyping = false
+                        isFull = true
+                    }
+                    .disabled(client.screen.size == nil)
                 }
-                .padding(12)
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private var controlButtons: some View {
+        Group {
+            RoundButton(
+                title: client.isInControl ? "Stop Controlling" : "Control with Touch", symbol: "cursorarrow", isOn: client.isInControl
+            ) {
+                if client.isInControl { client.releaseControl() } else { client.takeControl() }
+            }
+            RoundButton(title: "Keyboard", symbol: "keyboard", isOn: typesOnMac) {
+                isTyping = false
+                if typesOnMac { typesOnMac = false } else { client.takeControl { typesOnMac = true } }
+            }
+        }
+        .disabled(!isConnected || client.status.isLocked)
+    }
+
+    /// What goes on now, then what was asked before.
+    private var activity: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                if let question = client.status.question {
+                    QuestionCard(question: question, client: client).id(question.id)
+                } else if client.status.phase != .idle {
+                    StatusCard(status: client.status, client: client)
+                }
+                let past = typesOnMac ? [] : library.history.filter { client.status.phase == .idle || $0.id != client.status.requestID }
+                if !past.isEmpty {
+                    Text("Recent").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding([.top, .leading], 6)
+                    VStack(spacing: 0) {
+                        ForEach(past) { item in
+                            if item != past.first { Divider().padding(.leading, 46) }
+                            PastRow(past: item, canRun: isConnected && !client.status.isBusy) {
+                                client.submit(item.text)
+                            } edit: {
+                                draft = item.text
+                                isTyping = true
+                            } save: {
+                                newShortcut = MacShortcut(title: "", symbol: "sparkles", request: item.text)
+                            } delete: {
+                                library.remove(item)
+                            }
+                        }
+                    }
+                    .pageCard()
+                } else if client.status.phase == .idle, !typesOnMac {
+                    Text("Ask for something below. What you asked for stays here, on this iPhone only.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+                        .padding(24)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        // Past requests pass under the glass.
+        .safeAreaBar(edge: .bottom) { if !typesOnMac { controls } }
+        .animation(.snappy, value: client.status)
+        .animation(.snappy, value: library.history)
     }
 
     /// In full screen: the question or what goes on, and the microphone.
     private var floating: some View {
         HStack(alignment: .bottom, spacing: 12) {
-            Group {
+            // A stack and not a group: it keeps the microphone at the side when empty.
+            VStack(spacing: 0) {
                 if dictation.isOn {
-                    Text(dictation.text.isEmpty ? "Listening\u{2026}" : dictation.text)
-                        .font(.headline)
-                        .padding(14)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    heard.padding(16).glassCard()
                 } else if let question = client.status.question {
                     QuestionCard(question: question, client: client).id(question.id).frame(maxWidth: 440)
                 } else if client.status.isBusy || client.status.isError || client.status.answer != nil {
@@ -100,70 +258,51 @@ struct ControlView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            TalkButton(dictation: dictation) { submit($0) }
-                .disabled(client.connection != .connected)
+            TalkButton(dictation: dictation, said: client.submit).disabled(!isConnected)
         }
         .padding(12)
         .animation(.snappy, value: client.status)
         .animation(.snappy, value: dictation.isOn)
     }
 
-    /// Sideways for full screen, also when rotation is locked.
-    private func turn() {
-        guard UIDevice.current.userInterfaceIdiom == .phone,
-            let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
-        else { return }
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: isFull ? .landscapeRight : .portrait)) { _ in }
-    }
-
-    private var screen: some View {
-        MacScreen(picture: client.picture) { client.wantsDetail = $0 > 1.3 }
-            .overlay {
-                if let text = screenProblem {
-                    ContentUnavailableView {
-                        Label(text.title, systemImage: text.symbol)
-                    } description: { Text(text.detail) } actions: {
-                        if client.connection != .connected, client.connection != .connecting {
-                            Button("Try Again") { client.retry() }.buttonStyle(.bordered)
-                        }
-                    }
-                    .background(.black.opacity(0.75))
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { isTyping = false }
-    }
-
-    private var screenProblem: (title: String, detail: String, symbol: String)? {
-        switch client.connection {
-        case .off, .connecting: client.picture == nil ? ("Connecting", "Looking for your Mac\u{2026}", "wifi") : nil
-        case .lost(let why): ("Not Connected", why, "wifi.slash")
-        case .refused(let why): ("Not Paired", why, "lock.slash")
-        case .connected: client.pictureProblem.map { ("No Picture", $0, "eye.slash") }
+    private var heard: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(dictation.text.isEmpty ? "Listening\u{2026}" : dictation.text)
+                .font(.headline)
+                .foregroundStyle(dictation.text.isEmpty ? .secondary : .primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if dictation.isHandsFree { Button("Cancel") { dictation.cancel() } }
         }
     }
 
     private var controls: some View {
-        VStack(spacing: 12) {
-            if let question = client.status.question {
-                QuestionCard(question: question, client: client).id(question.id)
-            } else if client.status.phase != .idle {
-                StatusCard(status: client.status, client: client)
-            }
-            if dictation.isOn {
-                Text(dictation.text.isEmpty ? "Listening\u{2026}" : dictation.text)
-                    .font(.title3)
-                    .foregroundStyle(dictation.text.isEmpty ? .secondary : .primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-            }
-            input
+        VStack(spacing: 10) {
+            if dictation.isOn { heard.padding(16).glassCard().padding(.horizontal, 14) } else { chips }
+            input.padding(.horizontal, 14)
         }
-        .padding(14)
-        .frame(maxHeight: height == .compact ? .infinity : nil, alignment: .bottom)
-        .background(Color(.systemGroupedBackground))
-        .animation(.snappy, value: client.status)
+        .padding(.vertical, 10)
         .animation(.snappy, value: dictation.isOn)
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal) {
+            GlassEffectContainer(spacing: 6) { HStack(spacing: 8) {
+                ForEach(library.shortcuts) { shortcut in
+                    Button { client.submit(shortcut.request) } label: {
+                        Label(shortcut.title, systemImage: shortcut.symbol)
+                    }
+                    .disabled(!isConnected || client.status.isBusy)
+                    .accessibilityHint(shortcut.request)
+                }
+                Button { editsShortcuts = true } label: { Image(systemName: "slider.horizontal.3") }
+                    .accessibilityLabel("Edit Shortcuts")
+            }
+            .buttonStyle(GlassChip())
+            .padding(.horizontal, 14) }
+        }
+        .scrollIndicators(.hidden)
+        // The glass bends and lights up past the edge of the row.
+        .scrollClipDisabled()
     }
 
     private var input: some View {
@@ -177,50 +316,114 @@ struct ControlView: View {
                 .onChange(of: draft) { if draft.contains("\n") { submitDraft() } }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 13)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24))
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
             if draft.isEmpty {
-                TalkButton(dictation: dictation) { submit($0) }
+                TalkButton(dictation: dictation, said: client.submit)
             } else {
                 Button("Send", systemImage: "arrow.up", action: submitDraft)
                     .labelStyle(.iconOnly)
                     .font(.title3.bold())
                     .frame(width: 48, height: 48)
-                    .background(.tint, in: Circle())
                     .foregroundStyle(.white)
+                    .glassEffect(.regular.tint(.accentColor).interactive(), in: .circle)
             }
         }
-        .disabled(client.connection != .connected)
+        .disabled(!isConnected)
     }
+
+    // MARK: Actions
 
     private func submitDraft() {
         let text = draft
         draft = ""
         isTyping = false
-        submit(text)
+        client.submit(text)
     }
 
-    private func submit(_ text: String) {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        client.send(.submit(text: text))
+    /// What Siri or the Action button asked for, once the Mac is there.
+    private func grant() {
+        guard isConnected, let wish = launch.take() else { return }
+        switch wish {
+        case .request(let text): client.submit(text)
+        case .talk:
+            Task {
+                await dictation.start()
+                if dictation.isOn { dictation.goHandsFree(said: client.submit) }
+            }
+        }
+    }
+
+    /// Sideways for full screen, also when rotation is locked.
+    private func turn() {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
+            let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+        else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: isFull ? .landscapeRight : .portrait)) { _ in }
     }
 }
 
-/// Hold to talk; slide up to throw it away.
+private struct PastRow: View {
+    let past: PastRequest
+    let canRun: Bool
+    let run: () -> Void
+    let edit: () -> Void
+    let save: () -> Void
+    let delete: () -> Void
+
+    var body: some View {
+        Menu {
+            Button("Run Again", systemImage: "arrow.clockwise", action: run).disabled(!canRun)
+            Button("Change and Send", systemImage: "pencil", action: edit)
+            Button("Save as Shortcut", systemImage: "bolt", action: save)
+            Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                symbol
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(past.text).foregroundStyle(Color.primary).lineLimit(2)
+                    if let detail = past.detail { Text(detail).font(.footnote).foregroundStyle(Color.secondary).lineLimit(2) }
+                }
+                Spacer(minLength: 0)
+                Text(past.at, format: .relative(presentation: .numeric, unitsStyle: .narrow))
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+    }
+
+    private var symbol: some View {
+        switch past.outcome {
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Done")
+        case .stopped: Image(systemName: "stop.circle.fill").foregroundStyle(.gray).accessibilityLabel("Stopped")
+        case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).accessibilityLabel("Not finished")
+        }
+    }
+}
+
+/// Tap and speak, or hold while speaking; slide up to throw it away.
 private struct TalkButton: View {
     let dictation: Dictation
     let said: (String) -> Void
     @State private var isHeld = false
     @State private var willCancel = false
+    @State private var began = Date()
     /// Resets itself also when the system takes the touch away.
     @GestureState private var isTouched = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var isListening: Bool { dictation.isOn && dictation.isHandsFree }
 
     var body: some View {
-        Image(systemName: willCancel ? "xmark" : "mic.fill")
+        Image(systemName: willCancel ? "xmark" : isListening ? "arrow.up" : "mic.fill")
             .font(.title3.bold())
             .frame(width: 48, height: 48)
-            .background(willCancel ? AnyShapeStyle(.gray) : isHeld ? AnyShapeStyle(.red) : AnyShapeStyle(.tint), in: Circle())
             .foregroundStyle(.white)
+            .glassEffect(.regular.tint(willCancel ? .gray : isHeld || isListening ? .red : .accentColor).interactive(), in: .circle)
+            .contentShape(Circle())
+            .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(isHeld ? 1.2 : 1)
             .animation(.snappy, value: isHeld)
             .gesture(
@@ -229,11 +432,19 @@ private struct TalkButton: View {
                     .onChanged {
                         if !isHeld {
                             isHeld = true
-                            Task { await dictation.start() }
+                            began = Date()
+                            if !isListening { Task { await dictation.start() } }
                         }
                         willCancel = $0.translation.height < -70
                     }
-                    .onEnded { _ in end(sends: !willCancel) }
+                    .onEnded { _ in
+                        if !willCancel, !isListening, Date().timeIntervalSince(began) < 0.35 {
+                            isHeld = false
+                            dictation.goHandsFree(said: said)
+                        } else {
+                            end(sends: !willCancel)
+                        }
+                    }
             )
             .onChange(of: isTouched) {
                 guard !isTouched else { return }
@@ -249,11 +460,17 @@ private struct TalkButton: View {
             }
             .sensoryFeedback(.impact, trigger: isHeld)
             .accessibilityLabel(dictation.isOn ? "Stop and send" : "Talk")
-            .accessibilityHint("Hold to talk. Slide up to cancel.")
+            .accessibilityHint("Speak, then pause to send.")
             .accessibilityAddTraits(.isButton)
-            // A held touch is no use with VoiceOver: tap to start, tap to send.
             .accessibilityAction {
-                if dictation.isOn { end(sends: true) } else { Task { await dictation.start() } }
+                if dictation.isOn {
+                    end(sends: true)
+                } else {
+                    Task {
+                        await dictation.start()
+                        if dictation.isOn { dictation.goHandsFree(said: said) }
+                    }
+                }
             }
     }
 
@@ -265,11 +482,14 @@ private struct TalkButton: View {
     }
 }
 
-/// A button that stays readable on any picture.
+/// A round glass button, also over the Mac's picture.
 private struct RoundButton: View {
     let title: String
     let symbol: String
+    var isOn = false
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isOverPicture) private var isOverPicture
 
     var body: some View {
         Button(title, systemImage: symbol, action: action)
@@ -277,8 +497,11 @@ private struct RoundButton: View {
             .font(.body.weight(.semibold))
             .foregroundStyle(.white)
             .frame(width: 44, height: 44)
-            .background(.black.opacity(0.6), in: Circle())
-            .overlay(Circle().strokeBorder(.white.opacity(0.25)))
+            .contentShape(Circle())
+            .glassEffect(.regular.tint(isOn ? .accentColor : isOverPicture ? .black.opacity(0.4) : nil).interactive(), in: .circle)
+            .buttonStyle(.plain)
+            .opacity(isEnabled ? 1 : 0.4)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -312,6 +535,7 @@ private struct QuestionCard: View {
                     Text(question.isRisky ? "Cancel" : "Don\u{2019}t Allow").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                .tint(.white)
                 Button { answer(.once) } label: {
                     Label(question.isRisky ? "Confirm" : "Allow Once", systemImage: "faceid").frame(maxWidth: .infinity)
                 }
@@ -322,13 +546,14 @@ private struct QuestionCard: View {
             .controlSize(.large)
             if question.canAlwaysAllow {
                 Button("Always allow this app") { answer(.always) }
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.medium))
+                    .tint(.white)
                     .frame(maxWidth: .infinity)
                     .disabled(isAnswering)
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+        .glassCard()
     }
 
     private func answer(_ choice: Approval) {
@@ -367,17 +592,17 @@ private struct StatusCard: View {
                         Button("Stop", systemImage: "stop.fill", role: .destructive) { client.send(.stop) }.tint(.red)
                     }
                     if status.phase == .paused {
-                        Button("Resume", systemImage: "play.fill") { client.send(.resume) }
+                        Button("Resume", systemImage: "play.fill") { client.send(.resume) }.tint(.white)
                     }
                     if status.canUndo {
-                        Button("Undo", systemImage: "arrow.uturn.backward") { client.send(.undo) }
+                        Button("Undo", systemImage: "arrow.uturn.backward") { client.send(.undo) }.tint(.white)
                     }
                 }
                 .buttonStyle(.bordered)
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+        .glassCard()
     }
 
     private var detail: String? {
@@ -398,67 +623,5 @@ private struct StatusCard: View {
         case .paused: Image(systemName: "pause.circle.fill").foregroundStyle(.orange)
         default: ProgressView()
         }
-    }
-}
-
-/// Pinch to zoom, drag to look around, double-tap to go in and out.
-private struct MacScreen: View {
-    let picture: UIImage?
-    let zoomed: (CGFloat) -> Void
-    @State private var scale: CGFloat = 1
-    @State private var offset = CGSize.zero
-    @GestureState private var pinch: CGFloat = 1
-    @GestureState private var drag = CGSize.zero
-
-    var body: some View {
-        GeometryReader { space in
-            if let picture {
-                let zoom = min(max(scale * pinch, 1), 8)
-                let shown = clamp(
-                    CGSize(width: offset.width + drag.width, height: offset.height + drag.height), zoom, picture.size, space.size
-                )
-                Image(uiImage: picture)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: space.size.width, height: space.size.height)
-                    .scaleEffect(zoom)
-                    .offset(shown)
-                    .gesture(
-                        DragGesture()
-                            .updating($drag) { value, drag, _ in drag = value.translation }
-                            .onEnded {
-                                offset = clamp(
-                                    CGSize(width: offset.width + $0.translation.width, height: offset.height + $0.translation.height),
-                                    scale, picture.size, space.size
-                                )
-                            }
-                            .simultaneously(with: MagnifyGesture()
-                                .updating($pinch) { value, pinch, _ in pinch = value.magnification }
-                                .onEnded {
-                                    scale = min(max(scale * $0.magnification, 1), 8)
-                                    offset = clamp(offset, scale, picture.size, space.size)
-                                })
-                    )
-                    .onTapGesture(count: 2) {
-                        withAnimation(.snappy) {
-                            scale = scale > 1 ? 1 : 2.5
-                            offset = .zero
-                        }
-                    }
-                    .accessibilityLabel("Your Mac\u{2019}s screen")
-            }
-        }
-        .clipped()
-        .onChange(of: scale, initial: true) { zoomed(scale) }
-    }
-
-    /// Never past the edge of the picture.
-    private func clamp(_ offset: CGSize, _ zoom: CGFloat, _ picture: CGSize, _ space: CGSize) -> CGSize {
-        guard picture.width > 0, picture.height > 0 else { return .zero }
-        let fit = min(space.width / picture.width, space.height / picture.height)
-        let x = max(0, (picture.width * fit * zoom - space.width) / 2)
-        let y = max(0, (picture.height * fit * zoom - space.height) / 2)
-        return CGSize(width: min(max(offset.width, -x), x), height: min(max(offset.height, -y), y))
     }
 }

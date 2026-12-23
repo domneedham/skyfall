@@ -44,7 +44,7 @@ struct Approver: Sendable {
     var data: Data { stored }
 
     /// Asks for Face ID; throws when the person cancels.
-    func sign(_ question: RemoteQuestion, _ choice: Approval) async throws -> Data {
+    func sign(_ bytes: Data, reason: String) async throws -> Data {
         let stored = stored
         // It blocks until the person has answered.
         return try await Task.detached {
@@ -52,10 +52,10 @@ struct Approver: Sendable {
             let key = try P256.Signing.PrivateKey(rawRepresentation: stored)
             #else
             let context = LAContext()
-            context.localizedReason = question.detail
+            context.localizedReason = reason
             let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: stored, authenticationContext: context)
             #endif
-            return try key.signature(for: question.signedBytes(choice)).derRepresentation
+            return try key.signature(for: bytes).derRepresentation
         }.value
     }
 }

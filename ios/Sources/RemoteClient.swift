@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import SkyfallRemote
 import UIKit
+import UserNotifications
 
 /// The phone's end: finds the Mac, keeps the connection, holds what it says.
 @MainActor @Observable
@@ -17,29 +18,28 @@ final class RemoteClient {
     private(set) var pairing: Pairing?
     private(set) var connection = Connection.off { didSet { debugLog("connection: \(connection)") } }
     private(set) var status = RemoteStatus()
-    private(set) var picture: UIImage?
     /// Why there is no picture.
     private(set) var pictureProblem: String?
+    /// The mouse and keyboard are ours.
+    private(set) var isInControl = false
     var notice: String?
+    @ObservationIgnored let screen = VideoScreen()
 
-    /// Zoomed in: ask for the Mac's full resolution.
-    @ObservationIgnored var wantsDetail = false
     @ObservationIgnored private var approver: Approver?
     @ObservationIgnored private var link: RemoteLink?
     @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var challenge = Data()
+    @ObservationIgnored private var afterUnlock: (() -> Void)?
+    @ObservationIgnored private var asksForRestart = false
+    @ObservationIgnored private var wantsDetail = false
+    @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
 
     init() {
         #if DEBUG
-        // Shows the screens without a Mac: `-demo idle|question`.
+        // Shows the screens without a Mac; see docs/PHONE.md.
         if let demo = UserDefaults.standard.string(forKey: "demo") {
             showDemo(demo)
             return
-        }
-        #endif
-        debugLog("pairing saved: \(Keychain.read("pairing") != nil), approver saved: \(Keychain.read("approver") != nil)")
-        #if DEBUG
-        if let data = Keychain.read("approver") {
-            do { _ = try Approver(stored: data); debugLog("approver loads") } catch { debugLog("approver: \(error)") }
         }
         #endif
         guard let saved = Keychain.read("pairing"), let pairing = try? JSONDecoder().decode(Pairing.self, from: saved),
@@ -48,26 +48,6 @@ final class RemoteClient {
         self.pairing = pairing
         self.approver = approver
     }
-
-    #if DEBUG
-    private func showDemo(_ demo: String) {
-        pairing = .new(macName: "Mac mini", hosts: ["127.0.0.1"])
-        connection = .connected
-        picture = UIGraphicsImageRenderer(size: CGSize(width: 1920, height: 1080)).image { context in
-            UIColor.systemIndigo.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 1920, height: 1080))
-            UIColor.white.setFill()
-            context.fill(CGRect(x: 300, y: 160, width: 1200, height: 760))
-            ("Notes" as NSString).draw(at: CGPoint(x: 340, y: 190), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 48)])
-        }
-        guard demo == "question" else { return }
-        status.phase = .asking
-        status.request = "Open Notes"
-        status.question = RemoteQuestion(
-            id: "1", title: "Let Skyfall open and use Notes?", detail: "Open Notes in Notes", isRisky: false, canAlwaysAllow: true
-        )
-    }
-    #endif
 
     // MARK: Pairing
 
@@ -94,11 +74,54 @@ final class RemoteClient {
         pairing = nil
         approver = nil
         status = RemoteStatus()
-        picture = nil
+        screen.clear()
+        Library.shared.clearHistory()
     }
 
     private func save(_ pairing: Pairing) -> Bool {
         (try? JSONEncoder().encode(pairing)).map { Keychain.write("pairing", $0) } ?? false
+    }
+
+    // MARK: Foreground and background
+
+    func becameActive() {
+        endBackground()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        if connection == .connected { startVideo() } else { connect() }
+    }
+
+    /// The Mac's screen is not sent to a phone in a pocket. A request that runs
+    /// is followed as long as iOS lets us, about half a minute.
+    func wentToBackground() {
+        // A demo stays as it is.
+        guard approver != nil else { return }
+        isInControl = false
+        guard connection == .connected, status.isBusy else { return disconnect() }
+        link?.send(PhoneMessage.stopVideo)
+        screen.reset()
+        background = UIApplication.shared.beginBackgroundTask { [weak self] in
+            MainActor.assumeIsolated {
+                self?.disconnect()
+                self?.endBackground()
+            }
+        }
+        if background == .invalid { disconnect() }
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
+    }
+
+    private func notify(_ title: String, _ body: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.interruptionLevel = .active
+        // A new one takes the place of the last.
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "status", content: content, trigger: nil))
     }
 
     // MARK: Connection
@@ -121,12 +144,12 @@ final class RemoteClient {
     }
 
     func disconnect() {
-        // A demo stays as it is.
         guard pairing == nil || approver != nil else { return }
         running?.cancel()
         running = nil
         link?.close()
         link = nil
+        isInControl = false
         connection = .off
     }
 
@@ -148,6 +171,7 @@ final class RemoteClient {
             return false
         }
         self.link = link
+        screen.reset()
         link.send(PhoneMessage.hello(version: Remote.version, device: UIDevice.current.name, publicKey: approver.publicKey))
         var welcome = false
         for await event in events {
@@ -156,25 +180,33 @@ final class RemoteClient {
             case .message(let body):
                 guard let message = try? JSONDecoder().decode(MacMessage.self, from: body) else { continue }
                 if case .welcome = message { welcome = true }
-                receive(message, link)
-            case .picture(let data):
-                // Decoded here, not while scrolling.
-                picture = await Task.detached { UIImage(data: data)?.preparingForDisplay() }.value ?? picture
-                pictureProblem = nil
-                nextPicture(link, after: .milliseconds(60))
+                receive(message)
+            case .video(let data):
+                guard let packet = VideoPacket(data: data) else { continue }
+                link.send(PhoneMessage.videoAck(id: packet.id))
+                if screen.show(packet) {
+                    asksForRestart = false
+                    if pictureProblem != nil { pictureProblem = nil }
+                } else if !asksForRestart {
+                    asksForRestart = true
+                    link.send(PhoneMessage.videoRestart)
+                }
             case .ready, .closed: break
             }
         }
         guard self.link === link else { return welcome }
         self.link = nil
+        isInControl = false
         if case .refused = connection { return welcome }
         connection = .lost(welcome ? "The connection was lost." : "\(pairing.macName) did not accept the connection.")
         return welcome
     }
 
-    private func receive(_ message: MacMessage, _ link: RemoteLink) {
+    private func receive(_ message: MacMessage) {
         switch message {
-        case .welcome(let name, let hosts):
+        case .welcome(let name, let hosts, let challenge):
+            self.challenge = challenge
+            isInControl = false
             connection = .connected
             if var pairing {
                 pairing.macName = name
@@ -182,31 +214,112 @@ final class RemoteClient {
                 pairing.hosts = Array((hosts + pairing.hosts.filter { !hosts.contains($0) }).prefix(8))
                 if pairing != self.pairing, save(pairing) { self.pairing = pairing }
             }
-            nextPicture(link, after: .zero)
+            startVideo()
         case .refused(let why):
             connection = .refused(why)
         case .status(let new):
-            if new.question != nil, new.question != status.question {
-                UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            }
-            status = new
+            changed(to: new)
         case .notice(let text):
             notice = text
-        case .frameUnchanged:
-            nextPicture(link, after: .milliseconds(250))
-        case .frameUnavailable(let why):
+        case .videoUnavailable(let why):
             pictureProblem = why
-            nextPicture(link, after: .seconds(2))
+        case .controlUnlocked:
+            isInControl = true
+            afterUnlock?()
+            afterUnlock = nil
         }
     }
 
-    /// Pictures are asked for one at a time, so a slow network gets fewer.
-    private func nextPicture(_ link: RemoteLink, after delay: Duration) {
-        Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard let self, self.link === link else { return }
-            link.send(PhoneMessage.frame(maxWidth: wantsDetail ? 3840 : 1920))
+    private func changed(to new: RemoteStatus) {
+        let old = status
+        status = new
+        if new.isLocked { isInControl = false }
+        let isAway = background != .invalid
+        if let question = new.question, question != old.question {
+            if isAway {
+                Task { await notify(question.title, question.detail) }
+            } else {
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            }
         }
+        let outcome: PastRequest.Outcome
+        switch new.phase {
+        case .done: outcome = .done
+        case .stopped: outcome = .stopped
+        case .failed: outcome = .failed
+        default: return
+        }
+        guard let id = new.requestID, let text = new.request else { return }
+        let detail = new.answer ?? (outcome == .done ? nil : new.line)
+        Library.shared.add(PastRequest(id: id, text: text, outcome: outcome, detail: detail, at: Date()))
+        if isAway, old.isBusy {
+            Task {
+                // iOS may suspend the app as soon as the background time is given back.
+                await notify(outcome == .done ? "Done" : outcome == .stopped ? "Stopped" : "Not finished", detail ?? text)
+                // Back in the app meanwhile: stay connected.
+                guard background != .invalid else { return }
+                disconnect()
+                endBackground()
+            }
+        }
+    }
+
+    // MARK: Picture
+
+    private func startVideo() { link?.send(PhoneMessage.startVideo(maxWidth: wantsDetail ? 3840 : 1920)) }
+
+    /// Zoomed in: ask for the Mac's full resolution.
+    func setDetail(_ wanted: Bool) {
+        guard wanted != wantsDetail else { return }
+        wantsDetail = wanted
+        if connection == .connected { startVideo() }
+    }
+
+    // MARK: Requests
+
+    func submit(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        send(.submit(text: text))
+        // Asked when it is clear what for.
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    func send(_ message: PhoneMessage) {
+        guard connection == .connected, let link else {
+            notice = "Not connected to your Mac."
+            return
+        }
+        link.send(message)
+    }
+
+    func approve(_ question: RemoteQuestion, _ choice: Approval) async {
+        guard let approver, let signature = try? await approver.sign(question.signedBytes(choice), reason: question.detail)
+        else { return }
+        send(.approve(questionID: question.id, choice: choice, signature: signature))
+    }
+
+    /// Take the mouse and keyboard, after Face ID; then `action`.
+    func takeControl(then action: @escaping () -> Void = {}) {
+        guard connection == .connected else { return }
+        if isInControl { return action() }
+        Task {
+            let challenge = challenge
+            guard let approver, let signature = try? await approver.sign(
+                Remote.controlBytes(challenge), reason: "Use the mouse and keyboard of your Mac."
+            ), challenge == self.challenge else { return }
+            afterUnlock = action
+            send(.unlockControl(signature: signature))
+        }
+    }
+
+    /// Back to only looking. The Mac still trusts this connection.
+    func releaseControl() { isInControl = false }
+
+    /// Mouse and keyboard; nothing while only looking.
+    func act(_ message: PhoneMessage) {
+        guard isInControl, let link else { return }
+        link.send(message)
     }
 
     /// Try all addresses at once; the first that answers wins.
@@ -250,20 +363,38 @@ final class RemoteClient {
         }
     }
 
-    // MARK: Requests
-
-    func send(_ message: PhoneMessage) {
-        guard connection == .connected, let link else {
-            notice = "Not connected to your Mac."
-            return
+    #if DEBUG
+    private func showDemo(_ demo: String) {
+        pairing = .new(macName: "Mac mini", hosts: ["127.0.0.1"])
+        connection = .connected
+        isInControl = demo == "control"
+        let size = CGSize(width: 1720, height: 720)
+        screen.show(UIGraphicsImageRenderer(size: size, format: .init(for: .init(displayScale: 1))).image { context in
+            UIColor.systemIndigo.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 300, y: 90, width: 1100, height: 540))
+            ("Notes" as NSString).draw(at: CGPoint(x: 340, y: 110), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 40)])
+        })
+        for (index, text) in ["Open Safari", "Go to youtube.com", "What is on the screen?"].enumerated() {
+            Library.shared.add(PastRequest(
+                id: "demo\(index)", text: text, outcome: index == 1 ? .failed : .done,
+                detail: index == 2 ? "Safari shows the YouTube home page." : index == 1 ? "The page did not load." : nil,
+                at: Date().addingTimeInterval(Double(index - 3) * 300)
+            ))
         }
-        link.send(message)
+        status.request = "Open Notes"
+        if demo == "busy" {
+            status.phase = .working
+            status.line = "Opening Notes"
+        } else if demo == "question" {
+            status.phase = .asking
+            status.question = RemoteQuestion(
+                id: "1", title: "Let Skyfall open and use Notes?", detail: "Open Notes", isRisky: false, canAlwaysAllow: true
+            )
+        }
     }
-
-    func approve(_ question: RemoteQuestion, _ choice: Approval) async {
-        guard let approver, let signature = try? await approver.sign(question, choice) else { return }
-        send(.approve(questionID: question.id, choice: choice, signature: signature))
-    }
+    #endif
 }
 
 /// Seen with `devicectl device process launch --console`; never has keys or requests.

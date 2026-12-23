@@ -6,11 +6,14 @@ import Speech
 @MainActor @Observable
 final class Dictation {
     private(set) var isOn = false
+    /// Listens until the person stops talking, not while a button is held.
+    private(set) var isHandsFree = false
     private(set) var text = ""
     var problem: String?
     /// The problem can only be solved in the Settings app.
     private(set) var needsSettings = false
 
+    @ObservationIgnored private var isStarting = false
     @ObservationIgnored private var recorder: SpeechRecorder?
     /// Increases with each recording: late results of an old one are dropped.
     @ObservationIgnored private var round = 0
@@ -20,6 +23,9 @@ final class Dictation {
         let mine = round
         text = ""
         needsSettings = false
+        isHandsFree = false
+        isStarting = true
+        defer { if mine == round { isStarting = false } }
         // The system's questions end the touch, so this hold only asks.
         let asks = AVAudioApplication.shared.recordPermission == .undetermined
             || SFSpeechRecognizer.authorizationStatus() == .notDetermined
@@ -29,7 +35,7 @@ final class Dictation {
         guard await Self.speechStatus() == .authorized else {
             return fail("Skyfall may not use speech recognition. Turn it on for Skyfall in the Settings app.", settings: true)
         }
-        if asks { return fail("The microphone is ready. Hold the button and speak.") }
+        if asks { return fail("The microphone is ready. Tap it and speak, or hold it.") }
         // Released already.
         guard mine == round else { return }
         do {
@@ -45,11 +51,27 @@ final class Dictation {
         }
     }
 
+    /// Go on without a finger on the button; `said` gets the words after a pause.
+    func goHandsFree(said: @escaping (String) -> Void) {
+        isHandsFree = true
+        let mine = round
+        Task {
+            var last = "", quiet = 0.0
+            while mine == round, isOn || isStarting {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard isOn, mine == round else { continue }
+                quiet = text == last ? quiet + 0.2 : 0
+                last = text
+                if quiet > (text.isEmpty ? 7 : 1.6) { return said(await finish()) }
+            }
+        }
+    }
+
     /// What was said. Waits a moment for the end of the last word.
     func finish() async -> String {
         guard isOn, let recorder else {
             round += 1
-            if problem == nil { fail("Hold the button while you speak, then let go to send.") }
+            isStarting = false
             return ""
         }
         isOn = false
@@ -61,13 +83,14 @@ final class Dictation {
         if recorder.heard.isEmpty {
             fail(recorder.failure.map {
                 "Speech recognition did not work: \($0) Check that Dictation is on in Settings \u{203A} General \u{203A} Keyboard."
-            } ?? "Nothing was heard. Hold the button while you speak.")
+            } ?? "Nothing was heard. Tap the microphone and speak, or hold it.")
         }
         return recorder.heard
     }
 
     func cancel() {
         round += 1
+        isStarting = false
         isOn = false
         text = ""
         recorder?.stop()

@@ -10,6 +10,7 @@ import SwiftUI
 @MainActor
 final class PhoneModel: ObservableObject {
     private static let onKey = "skyfall.phone"
+    private static let unlockedKey = "skyfall.phone.unlocked"
 
     let server: PhoneServer
     @Published private(set) var state = PhoneServer.State()
@@ -20,14 +21,41 @@ final class PhoneModel: ObservableObject {
         }
     }
 
+    /// No screen saver and no display sleep, which lock the Mac, so that the
+    /// phone can connect at any time. Locking by hand still works.
+    @Published var staysUnlocked = UserDefaults.standard.bool(forKey: unlockedKey) {
+        didSet {
+            UserDefaults.standard.set(staysUnlocked, forKey: Self.unlockedKey)
+            updateAwake()
+        }
+    }
+    private var awake: (any NSObjectProtocol)?
+
     init() {
-        let picture = ScreenPicture()
-        server = PhoneServer(picture: { await picture.jpeg(maxWidth: $0) })
+        server = PhoneServer()
     }
 
     func start() {
-        server.observe { [weak self] state in Task { @MainActor in self?.state = state } }
+        server.observe { [weak self] state in
+            Task { @MainActor in
+                self?.state = state
+                self?.updateAwake()
+            }
+        }
         if isOn { apply() }
+    }
+
+    /// Only for a phone that can really connect.
+    private func updateAwake() {
+        let wanted = isOn && staysUnlocked && state.isListening && state.record?.isPaired == true
+        if wanted, awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(
+                options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled], reason: "Stays unlocked for the iPhone"
+            )
+        } else if !wanted, let held = awake {
+            ProcessInfo.processInfo.endActivity(held)
+            awake = nil
+        }
     }
 
     private func apply() {
@@ -59,6 +87,12 @@ struct PhoneSections: View {
                             model.isOn = false
                             model.server.unpair()
                         }
+                    }
+                    Toggle(isOn: $model.staysUnlocked) {
+                        SettingsRowLabel(
+                            symbol: "lock.open", tint: .orange, title: "Don’t lock when idle",
+                            detail: "Your iPhone can connect at any time. The display stays on, and anyone at this Mac can use it. To lock it yourself, press Control-Command-Q."
+                        )
                     }
                 } footer: { footnote }
             } else {
@@ -93,7 +127,7 @@ struct PhoneSections: View {
             ? "Tailscale is on, so this also works away from home."
             : "Works on the same Wi-Fi. For use away from home, turn on Tailscale on both devices."
         return SettingsFootnote(
-            "The connection is encrypted and goes straight to this Mac. Allowing an app or a risky step from the iPhone takes Face ID or its passcode. \(away)",
+            "The connection is encrypted and goes straight to this Mac. Using the mouse and keyboard, allowing an app and risky steps take Face ID or the passcode on the iPhone. \(away)",
             symbol: "lock.shield"
         )
     }
