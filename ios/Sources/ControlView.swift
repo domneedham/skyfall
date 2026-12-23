@@ -142,7 +142,7 @@ struct ControlView: View {
 
     private var screen: some View {
         MacScreen(
-            screen: client.screen, isInControl: client.isInControl, focus: focus, act: { client.act(.pointer($0)) }, zoomed: { isZoomed = $0 }
+            screen: client.screen, isInControl: client.isInControl, focus: focus, front: frontWindow, act: { client.act(.pointer($0)) }, zoomed: { isZoomed = $0 }
         )
         .overlay {
             if let problem = screenProblem {
@@ -192,6 +192,17 @@ struct ControlView: View {
         return CGRect(x: window.x, y: window.y, width: window.width, height: window.height)
     }
 
+    /// The app that "scroll down" and other requests without a name go to.
+    private var frontApp: String? { client.status.front ?? client.windows.first?.app }
+
+    /// Its window, to outline in the picture. None when it fills the screen anyway.
+    private var frontWindow: CGRect? {
+        guard focus == nil, let window = client.windows.first(where: { $0.app == frontApp }),
+            window.width * window.height < 0.9
+        else { return nil }
+        return CGRect(x: window.x, y: window.y, width: window.width, height: window.height)
+    }
+
     /// The whole screen, or one window. Another one comes to the front on the Mac.
     private func windowMenu(isCompact: Bool) -> some View {
         Menu {
@@ -211,8 +222,15 @@ struct ControlView: View {
             if isCompact {
                 RoundLabel(symbol: showsWindow ? "macwindow" : "display", isOn: showsWindow)
             } else {
-                Label(focus == nil ? "Whole Screen" : client.windows.first?.app ?? "", systemImage: focus == nil ? "display" : "macwindow")
-                    .font(.subheadline.weight(.medium))
+                HStack(spacing: 8) {
+                    Image(systemName: focus == nil ? "display" : "macwindow")
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(frontApp ?? "Whole Screen").font(.subheadline.weight(.semibold))
+                        if frontApp != nil {
+                            Text(focus == nil ? "In front" : "Only this window").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                     .lineLimit(1)
                     .padding(.horizontal, 14)
                     .frame(height: 44)
@@ -222,7 +240,7 @@ struct ControlView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Window")
-        .accessibilityValue(focus == nil ? "Whole Screen" : client.windows.first?.app ?? "")
+        .accessibilityValue((frontApp.map { "\($0) is in front, " } ?? "") + (focus == nil ? "whole screen shown" : "only its window shown"))
         .disabled(client.windows.isEmpty)
     }
 
@@ -248,7 +266,7 @@ struct ControlView: View {
                 if let question = client.status.question {
                     QuestionCard(question: question, client: client).id(question.id)
                 } else if client.status.phase != .idle {
-                    StatusCard(status: client.status, client: client)
+                    StatusCard(status: client.status, client: client) { isTyping = true }
                 }
                 let past = typesOnMac ? [] : library.history.filter { client.status.phase == .idle || $0.id != client.status.requestID }
                 if !past.isEmpty {
@@ -351,7 +369,7 @@ struct ControlView: View {
 
     private var input: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            TextField("What should your Mac do?", text: $draft, axis: .vertical)
+            TextField(client.status.asks == .words ? "Your answer, or something new" : "What should your Mac do?", text: $draft, axis: .vertical)
                 .lineLimit(1...4)
                 .focused($isTyping)
                 .submitLabel(.send)
@@ -621,6 +639,8 @@ private struct QuestionCard: View {
 private struct StatusCard: View {
     let status: RemoteStatus
     let client: RemoteClient
+    /// Begin to type; nil where there is no field.
+    var answer: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -638,6 +658,21 @@ private struct StatusCard: View {
                 ScrollView { Text(answer).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 160)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            switch status.asks {
+            case .yesOrNo:
+                HStack(spacing: 10) {
+                    Button { client.submit("no") } label: { Text("No").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.white)
+                    Button { client.submit("yes") } label: { Text("Yes").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                }
+                .controlSize(.large)
+            case .words:
+                if let answer {
+                    Button(action: answer) { Label("Answer", systemImage: "arrowshape.turn.up.left.fill").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                }
+            case nil: EmptyView()
             }
             if status.isBusy || status.canUndo {
                 HStack(spacing: 10) {
@@ -659,6 +694,8 @@ private struct StatusCard: View {
     }
 
     private var detail: String? {
+        // The question is right below.
+        if status.asks != nil { return nil }
         if let line = status.line { return line }
         switch status.phase {
         case .done: return status.answer == nil ? "Done" : nil
@@ -670,6 +707,7 @@ private struct StatusCard: View {
 
     @ViewBuilder private var symbol: some View {
         switch status.phase {
+        case .done where status.asks != nil: Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange)
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .stopped: Image(systemName: "stop.circle.fill").foregroundStyle(.secondary)
         case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)

@@ -272,6 +272,10 @@ func runTask(
     world.changed = update
     update()
     driver.liveAppOpener = { [world] in world.open($0) }
+    driver.macControls = { [world] control in
+        world.note("mac: \(control.id)")
+        return nil
+    }
     driver.liveURLOpener = { [world] in world.openURL($0) }
 
     let session = SkyfallSession(driver: driver)

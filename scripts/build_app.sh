@@ -165,6 +165,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 	<!-- Microphone: local sherpa-onnx transcription of spoken requests. -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Skyfall listens for your spoken requests through the local voice stack. Audio is processed on this Mac and never leaves it.</string>
+	<!-- Apple events: "play Adele" from the library, in Music only. -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Skyfall asks Music to play what you ask for.</string>
 	<!-- Screen capture: window thumbnails and the vision fallback. -->
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Skyfall captures a small thumbnail of the target window for the target chip. Captures stay on this Mac.</string>

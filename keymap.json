@@ -21,6 +21,9 @@
       "cut": "cmd+x"
     },
     "com.apple.Safari": {
+      "private_window": "cmd+shift+n",
+      "bookmark": "cmd+d",
+      "reopen_tab": "cmd+shift+t",
       "next_tab": "cmd+shift+]",
       "prev_tab": "cmd+shift+[",
       "new_tab": "cmd+t",
@@ -34,6 +37,9 @@
       "find": "cmd+f"
     },
     "com.google.Chrome": {
+      "private_window": "cmd+shift+n",
+      "bookmark": "cmd+d",
+      "reopen_tab": "cmd+shift+t",
       "next_tab": "cmd+shift+]",
       "prev_tab": "cmd+shift+[",
       "new_tab": "cmd+t",
@@ -47,6 +53,9 @@
       "find": "cmd+f"
     },
     "org.mozilla.firefox": {
+      "private_window": "cmd+shift+p",
+      "bookmark": "cmd+d",
+      "reopen_tab": "cmd+shift+t",
       "next_tab": "cmd+shift+]",
       "prev_tab": "cmd+shift+[",
       "new_tab": "cmd+t",
@@ -60,6 +69,9 @@
       "find": "cmd+f"
     },
     "com.microsoft.edgemac": {
+      "private_window": "cmd+shift+n",
+      "bookmark": "cmd+d",
+      "reopen_tab": "cmd+shift+t",
       "next_tab": "cmd+shift+]",
       "prev_tab": "cmd+shift+[",
       "new_tab": "cmd+t",
@@ -73,6 +85,9 @@
       "find": "cmd+f"
     },
     "com.brave.Browser": {
+      "private_window": "cmd+shift+n",
+      "bookmark": "cmd+d",
+      "reopen_tab": "cmd+shift+t",
       "next_tab": "cmd+shift+]",
       "prev_tab": "cmd+shift+[",
       "new_tab": "cmd+t",
@@ -86,6 +101,9 @@
       "find": "cmd+f"
     },
     "company.thebrowser.Browser": {
+      "private_window": "cmd+shift+n",
+      "bookmark": "cmd+d",
+      "reopen_tab": "cmd+shift+t",
       "next_tab": "cmd+shift+]",
       "prev_tab": "cmd+shift+[",
       "new_tab": "cmd+t",
@@ -97,6 +115,10 @@
       "zoom_in": "cmd+=",
       "zoom_out": "cmd+-",
       "find": "cmd+f"
+    },
+    "com.apple.mail": {
+      "zoom_in": "cmd+=",
+      "zoom_out": "cmd+-"
     },
     "com.apple.TextEdit": {
       "zoom_in": "cmd+=",

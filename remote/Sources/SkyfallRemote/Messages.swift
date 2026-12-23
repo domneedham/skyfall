@@ -163,17 +163,22 @@ public struct RemoteQuestion: Codable, Equatable, Sendable {
 
 public struct RemoteStatus: Codable, Equatable, Sendable {
     public enum Phase: String, Codable, Sendable { case idle, working, asking, paused, done, stopped, failed }
+    public enum Asks: String, Codable, Sendable { case yesOrNo, words }
     public var phase = Phase.idle
     public var request: String?
     /// Tells two requests with the same words apart.
     public var requestID: String?
     public var app: String?
+    /// The app in front now: where "scroll down" goes. Older Macs do not say.
+    public var front: String?
     public var steps: [RemoteStep] = []
     /// One line about what goes on, or went wrong.
     public var line: String?
     public var isError = false
     /// The reply to a question, or the question back.
     public var answer: String?
+    /// `answer` is a question back, and this is how to answer it. The answer is a request like any other.
+    public var asks: Asks?
     public var question: RemoteQuestion?
     public var canUndo = false
     /// Nobody can click on a locked Mac.

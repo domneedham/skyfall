@@ -10,6 +10,8 @@ struct MacScreen: UIViewRepresentable {
     let isInControl: Bool
     /// The part to fill the view with, in fractions of the display; nil for all.
     let focus: CGRect?
+    /// The window in front, to outline; nil for none.
+    let front: CGRect?
     let act: (PointerAction) -> Void
     let zoomed: (Bool) -> Void
 
@@ -21,6 +23,7 @@ struct MacScreen: UIViewRepresentable {
         view.zoomed = zoomed
         view.pictureSize = screen.size
         view.focus = focus
+        view.front = front
     }
 }
 
@@ -55,6 +58,9 @@ final class MacScreenView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    var front: CGRect? { didSet { if front != oldValue { placeOutline() } } }
+    private let outline = CAShapeLayer()
+
     private let screen: VideoScreen
     /// The zoom that shows the window, or 1: with it, one finger scrolls.
     private var rest: CGFloat = 1
@@ -73,6 +79,10 @@ final class MacScreenView: UIView, UIGestureRecognizerDelegate {
         clipsToBounds = true
         isMultipleTouchEnabled = true
         layer.addSublayer(screen.layer)
+        outline.fillColor = nil
+        outline.lineWidth = 2
+        outline.zPosition = 1
+        layer.addSublayer(outline)
         isAccessibilityElement = true
         accessibilityLabel = "Your Mac\u{2019}s screen"
         accessibilityTraits = .allowsDirectInteraction
@@ -133,6 +143,22 @@ final class MacScreenView: UIView, UIGestureRecognizerDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
         screen.layer.frame = frameOfPicture
+        CATransaction.commit()
+        placeOutline()
+    }
+
+    private func placeOutline() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let picture = frameOfPicture
+        outline.strokeColor = tintColor.cgColor
+        outline.path = front.map { front in
+            let frame = CGRect(
+                x: picture.minX + front.minX * picture.width, y: picture.minY + front.minY * picture.height,
+                width: front.width * picture.width, height: front.height * picture.height
+            )
+            return UIBezierPath(roundedRect: frame, cornerRadius: 5).cgPath
+        }
         CATransaction.commit()
     }
 

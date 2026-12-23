@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### This fork
+
+- **iPhone remote:** the phone shows which app is in front, and has buttons to answer
+  a question. An answer goes on with the request it belongs to.
+- **The Mac itself:** volume, mute, brightness, play, pause and skip, in any app.
+- **Music:** "play my favourite songs", an artist, an album or a playlist, also when a
+  name is slightly misheard. Only what is in your Music library; nothing is looked up
+  online.
+- **Pop-ups:** "close that pop-up" presses its own close button, or Escape, and says so
+  when it stays open. The page itself is no longer something to click.
+- **Searching:** "search red shoes" and "open YouTube and search for cats" go straight
+  to the results in your browser.
+
+### From the main project
+
 - **"This" is what's under the mouse:** point at a button and say "click this" or
   "what does this do?". It works for icons without a visible name and for one of
   several buttons with the same name, and needs no model. A button the app gives no

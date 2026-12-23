@@ -1430,7 +1430,7 @@ public struct PointerPreviewView: View {
                     } else {
                         banner
                     }
-                case .open, .openURL, .key:
+                case .open, .openURL, .key, .mac:
                     banner
                 }
             }
@@ -1487,6 +1487,8 @@ public struct PointerPreviewView: View {
             return "Proposed open \(action.app ?? ""), nothing opens"
         case .openURL:
             return "Proposed open \(action.label ?? action.text ?? ""), nothing opens"
+        case .mac:
+            return "Proposed \(action.label ?? ""), nothing changes"
         case .point:
             return "Pointing at \(action.label ?? action.visionTarget ?? "target"), nothing is clicked"
         case .highlight:

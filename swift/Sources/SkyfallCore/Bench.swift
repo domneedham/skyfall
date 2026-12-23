@@ -233,6 +233,7 @@ public func benchAction(_ action: PlannedAction) -> BenchAction {
     case .click(let element, _, _): return .click(label: element.label)
     case .clickPoint(let x, let y, _): return .click(label: String(format: "point (%.0f, %.0f)", x, y))
     case .press(let combo): return .press(keys: combo.keys)
+    case .mac(let control): return .press(keys: control.id)
     case .type(let text, _): return .type(text: text)
     case .scroll(let direction, _, _): return .scroll(dir: direction.rawValue)
     case .open(let app): return .open(app: app.name)

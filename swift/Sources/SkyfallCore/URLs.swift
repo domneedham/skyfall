@@ -31,6 +31,7 @@ private let wellKnownSites: [String: String] = [
     "arxiv.org": "https://arxiv.org",
     "stack overflow": "https://stackoverflow.com",
     "stackoverflow": "https://stackoverflow.com",
+    "reddit": "https://www.reddit.com",
     "hacker news": "https://news.ycombinator.com",
 ]
 
@@ -41,6 +42,7 @@ private let searchTemplates: [(names: [String], template: String)] = [
     (["wikipedia"], "https://en.wikipedia.org/w/index.php?search=%@"),
     (["arxiv"], "https://arxiv.org/search/?query=%@&searchtype=all"),
     (["stack overflow", "stackoverflow"], "https://stackoverflow.com/search?q=%@"),
+    (["reddit"], "https://www.reddit.com/search/?q=%@"),
     (["hacker news"], "https://hn.algolia.com/?q=%@"),
 ]
 
@@ -161,19 +163,64 @@ public func parseOpenURL(_ text: String) -> OpenURLRequest? {
     return nil
 }
 
+/// "Go to the GitHub page for skyfall": the site's own search for it.
+private func parseSitePage(_ lowered: String) -> String? {
+    guard let verb = ["open up ", "open ", "go to ", "take me to ", "show me ", "pull up ", "bring up "]
+        .first(where: { lowered.hasPrefix($0) }) else { return nil }
+    var rest = String(lowered.dropFirst(verb.count))
+    for article in ["the ", "a "] where rest.hasPrefix(article) { rest = String(rest.dropFirst(article.count)) }
+    for (names, template) in searchTemplates where !names.contains("google") {
+        for name in names {
+            for kind in ["page", "repo", "repository", "article", "video", "videos"] {
+                for link in ["for", "about", "on", "of"] where rest.hasPrefix("\(name) \(kind) \(link) ") {
+                    let query = String(rest.dropFirst("\(name) \(kind) \(link) ".count))
+                    return query.isEmpty ? nil : String(format: template, queryEncoded(splitSearch(query).query))
+                }
+            }
+        }
+    }
+    return nil
+}
+
+/// "Open YouTube and search for cats": straight to the results.
+private func parseSiteThenSearch(_ lowered: String) -> String? {
+    guard let verb = ["open up ", "open ", "go to ", "go on ", "take me to ", "pull up ", "bring up ", "on "]
+        .first(where: { lowered.hasPrefix($0) }) else { return nil }
+    let rest = lowered.dropFirst(verb.count)
+    for (names, template) in searchTemplates {
+        for name in names {
+            for link in [" and then ", ", then ", " then ", ", and ", " and ", ", ", " "] {
+                for search in ["search for ", "search up ", "search ", "look up ", "look for ", "find "] {
+                    let opening = name + link + search
+                    guard rest.hasPrefix(opening) else { continue }
+                    let query = splitSearch(String(rest.dropFirst(opening.count))).query
+                    return query.isEmpty ? nil : String(format: template, queryEncoded(query))
+                }
+            }
+        }
+    }
+    return nil
+}
+
 private func parseSearch(_ lowered: String) -> String? {
     let prefixes = [
-        "search for ", "search ", "look up ", "find ",
+        "search for ", "search ", "look up ", "find ", "play ", "watch ", "listen to ", "put on ",
     ]
     var rest = lowered
     var matched = false
+    var plays = false
     for prefix in prefixes where rest.hasPrefix(prefix) {
         rest = String(rest.dropFirst(prefix.count))
         matched = true
+        plays = ["play ", "watch ", "listen to ", "put on "].contains(prefix)
         break
     }
+    if !matched, let page = parseSiteThenSearch(lowered) ?? parseSitePage(lowered) { return page }
     guard matched else { return nil }
-    for (names, template) in searchTemplates {
+    // "... and open the first one" is no part of the query.
+    rest = splitSearch(rest).query
+    // "Play" is a search only where things play.
+    for (names, template) in searchTemplates where !plays || names == ["youtube"] {
         for name in names {
             let markers = [" on \(name)", " in \(name)", " \(name) for "]
             for marker in markers {
@@ -184,14 +231,21 @@ private func parseSearch(_ lowered: String) -> String? {
                     }
                     if query.hasPrefix("for ") { query = String(query.dropFirst(4)) }
                     guard !query.isEmpty else { return nil }
-                    let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+                    // "Play something on YouTube" names nothing to search.
+                    if plays, ["something", "anything", "a video", "some videos", "videos"].contains(query) {
+                        return wellKnownSites["youtube"]
+                    }
+                    for word in ["something ", "some ", "anything "] where plays && query.hasPrefix(word) {
+                        query = String(query.dropFirst(word.count))
+                    }
+                    let encoded = queryEncoded(query)
                     return String(format: template, encoded)
                 }
             }
             if rest.hasPrefix("\(name) for ") {
                 let query = String(rest.dropFirst("\(name) for ".count)).trimmingCharacters(in: .whitespaces)
                 guard !query.isEmpty else { return nil }
-                let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+                let encoded = queryEncoded(query)
                 return String(format: template, encoded)
             }
         }

@@ -107,22 +107,28 @@ final class ActiveRequest: @unchecked Sendable {
     let previewOnly: Bool
     /// The question this request answers by naming one of several controls.
     let choice: PendingChoice?
+    /// The request this one completes by naming the app for it.
+    let answered: (goal: String, app: AppRef)?
     /// Where the mouse was when this was asked; nil when it does not matter.
     var pointer: CGPoint?
     /// The coding agent that asked for this; nil for the person's own.
     let agent: AgentTask?
     /// What is to be done: the request's text, or for an answer the request
     /// that led to the question.
-    var goal: String { choice?.request ?? info.text }
+    var goal: String { choice?.request ?? answered?.goal ?? info.text }
     /// The history says who asked.
     var loggedText: String { agent.map { "\($0.client): \(info.text)" } ?? info.text }
 
-    init(info: RequestInfo, previewOnly: Bool = false, choice: PendingChoice? = nil, agent: AgentTask? = nil) {
+    init(
+        info: RequestInfo, previewOnly: Bool = false, choice: PendingChoice? = nil,
+        answered: (goal: String, app: AppRef)? = nil, agent: AgentTask? = nil
+    ) {
         self.info = info
         self.agent = agent
         self.previewOnly = previewOnly
         self.choice = choice
-        self.currentTaskText = choice?.request ?? info.text
+        self.answered = answered
+        self.currentTaskText = choice?.request ?? answered?.goal ?? info.text
     }
 
     func withLock<T>(_ body: (ActiveRequest) -> T) -> T {
@@ -259,6 +265,7 @@ private func stepTitle(_ action: PlannedAction) -> String {
     case .click(let element, _, _): return element.shownName
     case .clickPoint(_, _, let target): return target
     case .press(let combo): return combo.display
+    case .mac(let control): return control.title
     case .type(let text, _): return "Type \"\(text)\""
     case .scroll(let direction, _, _): return "Scroll \(direction.rawValue)"
     case .open(let app): return "Open \(app.name)"
@@ -279,6 +286,7 @@ private func liveActionSignature(_ action: PlannedAction) -> String {
     case .clickPoint(let x, let y, let target):
         return "clickPoint:\(Int(x)),\(Int(y)):\(target)"
     case .press(let combo): return "press:\(combo.keys)"
+    case .mac(let control): return "mac:\(control.id)"
     case .type(let text, _): return "type:\(text)"
     case .scroll(let direction, let amount, _):
         return "scroll:\(direction.rawValue):\(amount)"
@@ -325,6 +333,7 @@ private func livePerformedSummary(_ action: PlannedAction) -> String {
         return "click \(element.label)" + (element.context.map { " (\($0))" } ?? "") + switchNote(element)
     case .clickPoint(_, _, let target): return "click \(target)"
     case .press(let combo): return "press \(combo.display)"
+    case .mac(let control): return control.title.lowercased()
     case .type(let text, let into):
         if let into { return "type \"\(text)\" into \(into.label)" }
         return "type \"\(text)\""
@@ -348,6 +357,7 @@ private func actionSummary(_ action: PlannedAction) -> String {
     case .click(let element, _, _): return "Proposed: \(element.shownName)"
     case .clickPoint(_, _, let target): return "Proposed: \(target)"
     case .press(let combo): return "Proposed: press \(combo.display)"
+    case .mac(let control): return "Proposed: \(control.title)"
     case .type(let text, _): return "Proposed: type \"\(text)\""
     case .scroll(let direction, _, _): return "Proposed: scroll \(direction.rawValue)"
     case .open(let app): return "Proposed: open \(app.name)"
@@ -423,6 +433,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     public var liveAppOpener: (@Sendable (AppRef) async -> LiveOpenedApp)?
     /// Tests/bench: opens a URL instead of the user's browser.
     public var liveURLOpener: (@Sendable (URL) -> Bool)?
+    /// Tests/bench: takes the place of the Mac's volume, brightness and
+    /// playback. Returns what went wrong, nil when nothing did.
+    public var macControls: @Sendable (MacControl) -> String? = MacControls.perform
     /// Tests/bench: the focused field of the injected screen.
     public var focusedFieldProvider: (@Sendable () -> FocusedField?)?
     /// Tests: whether macOS shows a password or permission prompt.
@@ -596,6 +609,8 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     private var pendingAskLabel: String?
     /// Set when the pending ask is about controls with the same name.
     private var pendingChoice: PendingChoice?
+    /// The request that led to an open question.
+    private var pendingGoal: String?
     /// The target chip last sent: a thumbnail capture that lands late must not
     /// overwrite a newer chip for a different target.
     private var currentTarget: TargetInfo?
@@ -1922,6 +1937,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         pendingAsk = nil
         pendingAskLabel = nil
         pendingChoice = nil
+        pendingGoal = nil
     }
 
     /// An ask's question stays pending: the next final may be its answer,
@@ -1931,6 +1947,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             questionAskedMs = uptimeMs()
             pendingAsk = question
             pendingAskLabel = label.flatMap { question.hasPrefix("Did you mean \($0)?") ? $0 : nil }
+            pendingGoal = goal
             pendingChoice = twinLabel(inQuestion: question).map {
                 PendingChoice(label: $0, request: goal, history: history)
             }
@@ -2020,6 +2037,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 previewOnly: previewOnly,
                 // What Skyfall asked, it asked the person.
                 choice: agent == nil && namesChoice(trimmed) ? pendingChoice : nil,
+                // "Apple Music", after "play Adele" was not understood.
+                answered: agent == nil && pendingChoice == nil && pendingAsk != nil
+                    ? pendingGoal.flatMap { goal in appAnswer(trimmed).map { (goal, $0) } } : nil,
                 agent: agent
             )
             if pointer != nil {
@@ -2034,7 +2054,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             let started = self.timeline ?? UtteranceTimeline(sampleOrigin: audioSamplesProcessed)
             self.timeline = started
             let candidate = speculativeJob
-            let matching = active.choice != nil ? nil : candidate.flatMap {
+            let matching = active.choice != nil || active.answered != nil ? nil : candidate.flatMap {
                 $0.normalizedText == SkyfallVoice.normalizeText(trimmed) ? $0 : nil
             }
             speculativeJob = nil
@@ -2220,7 +2240,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         var precomputed: SpeculativeResult?
         var discardedDecision: Decision?
         if let speculative {
-            if active.choice == nil,
+            if active.choice == nil, active.answered == nil,
                 speculative.normalizedText == SkyfallVoice.normalizeText(active.info.text) {
                 speculative.answer.start(answerProgress(for: active))
                 // The tree may have moved while the user spoke.
@@ -2280,6 +2300,8 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 decision = pointed
             } else if let choice = active.choice {
                 decision = decideChoice(choice, answer: active.info.text, elements: elements)
+            } else if let (goal, app) = active.answered {
+                decision = answeredDecision(goal, app: app, elements: elements)
             } else {
                 do {
                     decision = try await decide(
@@ -2326,7 +2348,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         // The router places a request in one step; "create a note that says
         // milk" is several, and it gives up on it. When it can act the planner
         // gets to look for a first step before the person is asked.
-        if canAct, !active.previewOnly, active.choice == nil, !decision.isPointed,
+        if canAct, !active.previewOnly, active.choice == nil, active.answered == nil, !decision.isPointed,
             let step = await firstPlannedStep(active, after: decision, target: target) {
             decision = step
         }
@@ -2346,7 +2368,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             switch firstAction {
             case .open, .openURL:
                 decision.needsConfirmation = confirmAppLaunches
-            case .click, .clickPoint, .press, .type, .scroll:
+            case .click, .clickPoint, .press, .mac, .type, .scroll:
                 decision.needsConfirmation = confirmRoutineActions
             case .point, .highlight, .answer, .decline, .ask:
                 break
@@ -2854,7 +2876,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         for action: PlannedAction, expectedName: String, expectedPid: Int32
     ) -> AppPermissionRequest? {
         switch action {
-        case .point, .highlight, .answer, .decline, .ask:
+        case .point, .highlight, .answer, .decline, .ask, .mac:
             return nil
         case .open(let app):
             return AppPermissionRequest(
@@ -2908,7 +2930,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         switch action {
         case .open, .openURL:
             return confirmAppLaunches
-        case .click, .clickPoint, .press, .type, .scroll:
+        case .click, .clickPoint, .press, .mac, .type, .scroll:
             return confirmRoutineActions
         case .point, .highlight, .answer, .decline, .ask:
             return false
@@ -2928,6 +2950,8 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             return ConfirmationDetails(action: "Click", target: "\"\(target)\"", app: app)
         case .press(let combo):
             return ConfirmationDetails(action: "Press", target: combo.display, app: app)
+        case .mac(let control):
+            return ConfirmationDetails(action: control.title, target: "this Mac", app: app)
         case .type(let text, let into):
             let target = into.map { "\"\($0.label)\"" } ?? "\"\(text)\""
             return ConfirmationDetails(action: "Type", target: target, app: app)
@@ -2952,6 +2976,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             return (element.menu == nil ? "Clicking" : "Choosing") + " \(withoutDots(element.shownName))…"
         case .clickPoint(_, _, let target): return "Clicking \(target)…"
         case .press(let combo): return "Pressing \(combo.display)…"
+        case .mac(let control): return "\(control.title)…"
         case .type(let text, _): return "Typing \"\(text)\"…"
         case .scroll(let direction, _, _): return "Scrolling \(direction.rawValue)…"
         case .open(let app): return "Opening \(app.name)…"
@@ -3103,6 +3128,12 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 return .verificationFailed("could not read the current screen")
             }
 
+            // Escape has no target to check, but must be seen to close the pop-up.
+            let dismisses = isPopupDismissal(active.withLock { $0.goal })
+            if dismisses, treeBefore == nil {
+                treeBefore = try? freshLiveTree(frontPid: pid_t(expectedPid), expectedPid: expectedPid)
+            }
+
             let beforePost = active.withLock {
                 (paused: $0.paused, cancelled: $0.cancelled.isSet, generation: $0.executionGeneration)
             }
@@ -3177,10 +3208,16 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 if let ackMs {
                     withLock { timeline?.noteInputAck(durationMs: ackMs) }
                 }
-                let changed = ackMs != nil
+                // A page tells of any change, so a pop-up is looked for itself.
+                var changed = ackMs != nil && !dismisses
                     ? true : screenChanged(
                         since: treeBefore, expectedPid: expectedPid, moved: isScroll(action)
                     )
+                if dismisses, changed == false {
+                    // It may still be fading out.
+                    try? await Task.sleep(for: .milliseconds(700))
+                    changed = screenChanged(since: treeBefore, expectedPid: expectedPid)
+                }
                 active.withLock { $0.lastStepChanged = changed }
                 logLiveAction(
                     action, active: active, appName: expectedName,
@@ -3442,6 +3479,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         case .press(let combo):
             input.press(combo)
             return LivePostResult(ok: true, message: "pressed")
+        case .mac(let control):
+            let failure = macControls(control)
+            return LivePostResult(ok: failure == nil, message: failure ?? control.title.lowercased())
         case .type(let text, let into):
             if SkyfallCore.isDeniedTypedText(text) {
                 return LivePostResult(ok: false, message: "refused to type that command")
@@ -3500,7 +3540,10 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 ok: opened.ok,
                 message: opened.message.isEmpty ? "open \(app.name)" : opened.message
             )
-        case .openURL(let url, let browser):
+        case .openURL(let url, let named):
+            // Without a name it is the default browser. The steps after this
+            // one happen there, so it has to be known as well.
+            let browser = named ?? (liveURLOpener == nil ? Self.defaultBrowser(for: url) : nil)
             if let browser {
                 let opened = liveAppOpener != nil ? await liveAppOpener!(browser) : await openApplication(browser)
                 if opened.ok, let openedPid = opened.pid, openedPid > 0 {
@@ -3518,13 +3561,30 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             }
             // Starting the browser took its time.
             guard goesOn() else { return .interrupted }
-            let ok = liveURLOpener?(parsed) ?? NSWorkspace.shared.open(parsed)
+            let ok: Bool
+            if let liveURLOpener {
+                ok = liveURLOpener(parsed)
+            } else if let browser,
+                let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleId) {
+                ok = (try? await NSWorkspace.shared.open(
+                    [parsed], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()
+                )) != nil
+            } else {
+                ok = NSWorkspace.shared.open(parsed)
+            }
             return LivePostResult(ok: ok, message: ok ? "opened \(url)" : "could not open \(url)")
         case .point, .highlight:
             return LivePostResult(ok: true, message: "shown")
         case .answer, .decline, .ask:
             return LivePostResult(ok: true, message: "finished")
         }
+    }
+
+    private static func defaultBrowser(for url: String) -> AppRef? {
+        guard let app = URL(string: url).flatMap({ NSWorkspace.shared.urlForApplication(toOpen: $0) }),
+            let id = Bundle(url: app)?.bundleIdentifier
+        else { return nil }
+        return AppRef(bundleId: id, name: app.deletingPathExtension().lastPathComponent, url: app.path)
     }
 
     private func openApplication(_ app: AppRef) async -> LiveOpenedApp {
@@ -3594,6 +3654,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         case .point(_, _, _, let name): target = name
         case .highlight(let text, _, _, _, _): target = text
         case .press(let combo): target = combo.display
+        case .mac(let control): target = control.id
         case .answer, .decline, .ask: target = nil
         }
         let loggedAction: String
@@ -3896,6 +3957,10 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         _ outcome: LiveRunOutcome, active: ActiveRequest
     ) async {
         switch outcome {
+        case .done where active.withLock({ $0.lastStepChanged == false && isPopupDismissal($0.goal) }):
+            await handleLiveOutcome(
+                .blocked("I could not close it. Tap its close button on the picture of the screen."), active: active
+            )
         case .done:
             withLock { sealTimelineLocked(reason: "live-done", force: true) }
             send(.progress(1.0))

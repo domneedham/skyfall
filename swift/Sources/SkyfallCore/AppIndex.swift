@@ -49,6 +49,11 @@ public struct AppIndex: Sendable {
         "my texts": "messages",
         "my text": "messages",
         "browser": "safari",
+        "apple music": "music",
+        "itunes": "music",
+        "apple mail": "mail",
+        "apple notes": "notes",
+        "apple maps": "maps",
     ]
 
     /// Build the index. `scanDirs`/`running` exist for tests; `nil` uses the

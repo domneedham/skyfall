@@ -7,12 +7,14 @@ and no network use except model downloads and update checks.
 
 - **Inference is local.** The model runs in-process through `liblitert-lm.dylib`
   (Apple Neural Engine decode, GPU vision encoder). There is no server, no
-  HTTP client and no subprocess on the hot path; the only network use is the
+  HTTP client and no subprocess on the hot path (this fork runs macOS's own `osascript` when
+  asked to play music, to talk to the Music app on this Mac); the only network use is the
   onboarding download of the model files and the update check below.
 - **Loopback only.** Anything that could talk to an inference endpoint is
   pinned to loopback or in-process; a non-loopback endpoint is rejected.
 - **Nothing leaves the machine.** Screen frames, prompts, transcripts and
-  action logs stay on the Mac. The app never appears in its own screen
+  action logs stay on the Mac. In this fork a paired iPhone gets the screen
+  over an encrypted link when that is turned on (docs/PHONE.md). The app never appears in its own screen
   captures (both panels are `.sharingType .none`).
 
 ## Permissions

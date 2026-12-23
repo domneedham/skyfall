@@ -476,6 +476,11 @@ final class RemoteClient {
         if demo == "busy" {
             status.phase = .working
             status.line = "Opening Notes"
+        } else if demo == "ask" {
+            status.phase = .done
+            status.request = "Tidy this up"
+            status.answer = "I\u{2019}m not sure what to do about \u{201C}Tidy this up\u{201D}. Can you say it another way?"
+            status.asks = .words
         } else if demo == "question" {
             status.phase = .asking
             status.question = RemoteQuestion(

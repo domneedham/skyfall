@@ -233,6 +233,19 @@ import SkyfallCore
         #expect(!harness.postedAnything())
     }
 
+    @Test("Naming an app answers for the request before it")
+    func namesApp() async throws {
+        let other = try shop()
+        other.enableLive()
+        other.driver.routeFinal("Openfoobar.com")
+        try await done(other, 1)
+        other.driver.replaceRequest("Apple Music")
+        try await other.collector.waitUntil { events in events.contains { if case .performing = $0 { true } else { false } } }
+        let action = other.collector.all.lastProposedAction()
+        #expect(action?.kind == .open)
+        #expect(action?.app == "Music")
+    }
+
     @Test("A question stays on the card long enough to answer it")
     func lingers() {
         var snapshot = SessionSnapshot()

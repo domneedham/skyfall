@@ -53,6 +53,8 @@ public enum ActionKind: String, Sendable {
     case key
     case open
     case openURL
+    /// Volume, brightness, playback.
+    case mac
     case point
     case highlight
     case answer
@@ -139,6 +141,10 @@ extension ProposedAction {
             self.init(
                 kind: .key, label: combo.display, p: p,
                 needsConfirmation: needsConfirmation, stage: stage, keys: combo.display
+            )
+        case .mac(let control):
+            self.init(
+                kind: .mac, label: control.title, p: p, needsConfirmation: needsConfirmation, stage: stage
             )
         case .type(let text, let into):
             self.init(

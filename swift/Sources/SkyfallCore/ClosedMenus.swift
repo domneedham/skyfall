@@ -111,6 +111,11 @@ private func commandNames(_ request: String) -> [[String]] {
         }
         if short != said { names.append(short) }
     }
+    // "Download this page as a PDF" is what Mac apps call Export as PDF.
+    if let first = said.first, ["save", "download", "export", "make", "turn"].contains(first), said.last == "pdf",
+        said.contains("as") || said.contains("into"), !said.contains("all") {
+        names.append(["export", "as", "pdf"])
+    }
     return names.map { $0.filter { !articles.contains($0) } }.filter { !$0.isEmpty }
 }
 

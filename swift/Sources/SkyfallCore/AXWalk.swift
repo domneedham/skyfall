@@ -286,6 +286,9 @@ func axElement(of value: CFTypeRef) -> AXUIElement? {
 private let nonActionableRoles: Set<String> = [
     "AXStaticText", "AXImage", "AXGroup", "AXSplitter", "AXSeparator",
     "AXUnknown", "AXLayoutArea", "AXLayoutItem",
+    // The whole page, named after its title: a click on it hits whatever is
+    // in the middle.
+    "AXWebArea",
 ]
 
 /// Usually-inert roles some apps make pressable: Calendar's events are

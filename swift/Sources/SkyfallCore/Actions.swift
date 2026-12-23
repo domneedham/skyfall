@@ -195,6 +195,8 @@ public enum PlannedAction: Sendable {
     case click(element: Element, x: Double, y: Double)
     case clickPoint(x: Double, y: Double, target: String)
     case press(KeyCombo)
+    /// The Mac's own volume, brightness or playback, whatever app is in front.
+    case mac(MacControl)
     case type(text: String, into: Element?)
     case scroll(direction: Direction, amount: Int, at: Element?)
     case open(app: AppRef)
@@ -231,6 +233,8 @@ public enum PlannedAction: Sendable {
                 ("modifiers", .array(combo.modifiers.map { JSONValue.string($0) })),
                 ("key", .string(combo.key)),
             ])
+        case .mac(let control):
+            return .object([("type", .string("mac")), ("control", .string(control.id))])
         case .type(let text, let into):
             return .object([
                 ("type", .string("type")),
@@ -290,6 +294,8 @@ public enum PlannedAction: Sendable {
             return "click point (\(Int(x)), \(Int(y))) for \(debugQuote(target))"
         case .press(let combo):
             return "press \(debugQuote(combo.display))"
+        case .mac(let control):
+            return control.title.lowercased()
         case .type(let text, _):
             return "type \(debugQuote(text))"
         case .scroll(let direction, let amount, _):

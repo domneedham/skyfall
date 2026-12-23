@@ -55,6 +55,30 @@ public func namesChoice(_ answer: String) -> Bool {
         && parseRequest(answer) == nil
 }
 
+/// The app an answer names: "Apple Music", "in Spotify", "the Notes app".
+public func appAnswer(_ answer: String) -> AppRef? {
+    var name = withoutPoliteEnding(withoutPoliteOpening(answer)).lowercased()
+    for opening in ["i mean ", "i meant ", "in ", "on ", "with ", "use ", "the ", "open "] where name.hasPrefix(opening) {
+        name = String(name.dropFirst(opening.count))
+    }
+    if name.hasSuffix(" app") { name = String(name.dropLast(4)) }
+    return AppIndex.shared.named(name)
+}
+
+/// The request that led to a question, now in the app the answer named.
+public func answeredDecision(_ request: String, app: AppRef, elements: [Element]) -> Decision {
+    var decision = Decision(task: request, stage: .rule, actions: [.open(app: app)])
+    if app.bundleId == "com.apple.Music", let play = playPlan(request, elements: [], frontApp: nil) {
+        decision.actions = play.steps
+        decision.continues = play.continues
+        decision.note = play.note
+        return decision
+    }
+    decision.continues = true
+    decision.note = "continues: " + (playRequest(request).map { "search for \($0.wanted)" } ?? request)
+    return decision
+}
+
 public enum TwinAnswer: Sendable {
     case chosen(Element)
     /// The answer fits none of them, or several.

@@ -14,6 +14,10 @@
 	         the Mac. AVCaptureDevice.requestAccess needs this under the
 	         hardened runtime.
 
+	     com.apple.security.automation.apple-events
+	         "Play Adele" asks the Music app to play from the library. macOS
+	         still asks the person once before the first time.
+
 	     Deliberately NOT granted:
 	       - com.apple.security.cs.disable-library-validation
 	         The bundled runtime dylibs (Contents/Frameworks) are re-signed
@@ -23,6 +27,8 @@
 	         permissions requested at runtime (AXIsProcessTrustedWithOptions,
 	         CGRequestScreenCaptureAccess), not entitlements. -->
 	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.automation.apple-events</key>
 	<true/>
 </dict>
 </plist>

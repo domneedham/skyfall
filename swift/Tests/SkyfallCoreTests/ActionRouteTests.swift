@@ -527,7 +527,7 @@ final class RouteTestModel: Model, @unchecked Sendable {
         let decision = try run(task: "my email", tree: "safari_tree.txt", front: safari, model: model)
         #expect(decision.stage == .model)
         if case .ask(let question)? = decision.actions.first {
-            #expect(question.contains("app"))
+            #expect(question.contains("another way"))
         } else {
             Issue.record("expected ask, got \(decision.actions)")
         }

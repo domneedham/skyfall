@@ -269,6 +269,8 @@ struct InstantPlan {
     /// close-window plan presses ⌘W without confirming ("false"). `nil`
     /// keeps the first-action check.
     var confirmation: Bool? = nil
+    /// The steps finish only the first part; the loop plans the rest.
+    var isFirstPart: Bool = false
 }
 
 /// One command -> its steps. Keymap commands decline when the frontmost app
@@ -281,6 +283,11 @@ func instantStep(_ command: Command, elements: [Element], keymap: Keymap?, front
         return [.scroll(direction: direction, amount: amount, at: nil)]
     case .press(let combo):
         return [.press(combo)]
+    case .mac(let control):
+        return [.mac(control)]
+    case .browser(let name):
+        // Elsewhere "bookmark this" means something of that app.
+        return keymap?.combo(bundleId: frontApp?.bundleId, command: name).map { [.press($0)] }
     case .type(let text):
         // A fully quoted payload ("type \"hello world\"") types its inner
         // text; the quotes are delimiters, not content.
@@ -356,10 +363,16 @@ func instantPlan(_ args: ActArgs, elements: [Element], keymap: Keymap?, frontApp
     if let arithmetic = arithmeticInstantPlan(args.task, elements: elements) {
         return arithmetic
     }
+    if let plan = popupPlan(args.task, elements: elements) { return plan }
     if let question = addressQuestion(args.task) {
         return InstantPlan(steps: [.ask(question: question)], continues: false, note: "unclear address")
     }
-    guard let parse = parseRequest(args.task) else { return nil }
+    guard let parse = parseRequest(args.task) else {
+        if let plan = playPlan(args.task, elements: elements, frontApp: frontApp) { return plan }
+        if let plan = musicSearchPlan(args.task, elements: elements, frontApp: frontApp) { return plan }
+        if let plan = webSearchRequest(args.task, elements: elements, frontApp: frontApp, keymap: keymap) { return plan }
+        return leadingPlan(args.task, elements: elements, keymap: keymap, frontApp: frontApp)
+    }
     switch parse {
     case .single(let command):
         if case .repeatLast = command {
@@ -378,14 +391,29 @@ func instantPlan(_ args: ActArgs, elements: [Element], keymap: Keymap?, frontApp
         // Round 11: the front app's keyword rules only apply when no other
         // app is implied; an implied app opens instead, and a frontmost
         // browser gets its address field focused instead of the keyword.
-        if isKeymapVerbCommand(command), let plan = impliedAppPlan(args.task, elements: elements, frontApp: frontApp) {
+        if isKeymapVerbCommand(command),
+            var plan = impliedAppPlan(args.task, elements: elements, frontApp: frontApp) {
+            // "Find the email about the invoice": opening Mail is only the start.
+            if case .open? = plan.steps.first { plan.isFirstPart = true }
             return plan
         }
+        if case .find(let text) = command, !text.isEmpty {
+            switch findPlan(args.task, elements: elements, frontApp: frontApp, keymap: keymap) {
+            case .plan(let plan): return plan
+            case .model: return nil
+            case .page: break
+            }
+        }
+        // A video call's own Mute button comes before the Mac's sound.
+        if case .mac = command, !ruleMatches(elements, phrase: normalizePhrase(args.task)).isEmpty { return nil }
         guard let steps = instantStep(command, elements: elements, keymap: keymap, frontApp: frontApp)
         else { return nil }
         if !steps.isEmpty {
+            var rest: String?
+            // "Search YouTube for cats and play the first one".
+            if case .openURL = command { rest = splitSearch(withoutPoliteOpening(args.task)).rest }
             return InstantPlan(
-                steps: steps, continues: false, note: nil,
+                steps: steps, continues: rest != nil, note: rest.map { "continues: \($0)" },
                 confirmation: instantConfirmation(steps, task: args.task, frontAppName: frontApp?.name)
             )
         }
@@ -426,7 +454,9 @@ func instantPlan(_ args: ActArgs, elements: [Element], keymap: Keymap?, frontApp
                 break
             }
         }
-        guard !steps.isEmpty else { return nil }
+        guard !steps.isEmpty else {
+            return leadingPlan(args.task, elements: elements, keymap: keymap, frontApp: frontApp)
+        }
         var continues = false
         var note: String?
         if stopIndex < names.count {
@@ -438,6 +468,20 @@ func instantPlan(_ args: ActArgs, elements: [Element], keymap: Keymap?, frontApp
             confirmation: instantConfirmation(steps, task: args.task, frontAppName: frontApp?.name)
         )
     }
+}
+
+/// The first command of "open a new tab and search for pizza"; the live loop
+/// takes the rest from there.
+func leadingPlan(_ task: String, elements: [Element], keymap: Keymap?, frontApp: FrontAppInfo?) -> InstantPlan? {
+    guard let (command, rest) = leadingCommand(task),
+        let steps = instantStep(command, elements: elements, keymap: keymap, frontApp: frontApp),
+        let first = steps.first
+    else { return nil }
+    if case .decline = first { return nil }
+    return InstantPlan(
+        steps: steps, continues: true, note: "continues: \(rest)",
+        confirmation: instantConfirmation(steps, task: task, frontAppName: frontApp?.name)
+    )
 }
 
 /// The app a spoken name means. A name that only sounds like an app's is left
@@ -1280,7 +1324,7 @@ func treeTextAnswer(
 /// first task that reaches the model stage.
 public func cascadeRun(_ args: ActArgs, model: inout (any Model)?) throws -> Decision {
     var args = args
-    args.task = CustomWords.apply(args.task)
+    args.task = withSearchFor(CustomWords.apply(args.task))
     let totalStarted = DispatchTime.now()
     var timings = Timings()
 
@@ -1329,7 +1373,7 @@ public func cascadeRules(
     timings: inout Timings, totalStarted: DispatchTime
 ) -> Decision? {
     var args = args
-    args.task = CustomWords.apply(args.task)
+    args.task = withSearchFor(CustomWords.apply(args.task))
     var note: String?
     return ruleStages(
         args, phrase: requestPhrase(args.task), elements: elements, frontApp: frontApp,
@@ -1358,6 +1402,7 @@ private func ruleStages(
         )
         decision.actions = plan.steps
         decision.continues = plan.continues
+        decision.isFirstPart = plan.isFirstPart
         if case .click(let element, let x, let y)? = plan.steps.first {
             decision.element = element
             decision.click = Click(x: x, y: y)
@@ -1428,17 +1473,21 @@ private func ruleStages(
     // Stage 1a'': a search request on a page with its own search box types
     // the query there and submits it, whatever the router would pick
     // ("look up X" otherwise drifts to Find).
-    if matches.isEmpty, displayIndex == nil, isSearchRequest(args.task),
-        let field = searchFieldTarget(elements), let payload = typingPayload(args.task) {
+    let request = withoutPoliteOpening(args.task)
+    if matches.isEmpty, displayIndex == nil, isSearchRequest(request),
+        let field = searchFieldTarget(elements), let payload = typingPayload(request) {
+        let search = splitSearch(payload)
         var decision = baseDecision(
             task: args.task, stage: .rule, element: field,
             click: Click(x: field.center.x, y: field.center.y), p: 1.0, timings: timings,
             note: "rule: search in \(debugQuote(field.label))"
         )
         decision.actions = [
-            .type(text: searchQuery(payload), into: field),
+            .type(text: searchQuery(search.query), into: field),
             .press(KeyCombo(modifiers: [], key: "return")),
         ]
+        // "... and open the first one" is still to do.
+        decision.isFirstPart = search.rest != nil
         return finish(decision, totalStarted: totalStarted, frontAppName: frontApp?.name)
     }
 
@@ -1549,7 +1598,7 @@ private func decideStages(
     model: inout (any Model)?, timings: inout Timings, totalStarted: DispatchTime
 ) throws -> Decision {
     var args = args
-    args.task = CustomWords.apply(args.task)
+    args.task = withSearchFor(CustomWords.apply(args.task))
     var note: String?
     let phrase = requestPhrase(args.task)
     let keymap = try? Keymap.load()
@@ -1915,7 +1964,8 @@ func routeTurn(
                 result.actions = [.open(app: app)]
                 return finish(result, totalStarted: totalStarted, frontAppName: frontApp?.name)
             }
-            return ask("Which app did you mean?")
+            // No app was asked for, so asking which one leads nowhere.
+            return ask(unsureQuestion(args.task))
         }
         var names = openNameTokens(rest)
         if names.isEmpty { names = [rest] }

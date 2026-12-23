@@ -479,7 +479,10 @@ func isKeymapVerbCommand(_ command: Command) -> Bool {
 func impliedAppPlan(
     _ task: String, elements: [Element], frontApp: FrontAppInfo?
 ) -> InstantPlan? {
+    let task = withoutPoliteOpening(task)
     guard let implied = impliedApp(task) else { return nil }
+    // "Open the second message" in Mail is about Mail.
+    if implied == "Messages", meansOwnMessages(task, frontApp: frontApp) { return nil }
     if frontApp?.name.lowercased() == implied.lowercased() {
         // Round 11b: the front app's own keyword rules already ran, so an
         // implied app that is frontmost earns a field focus only when it is

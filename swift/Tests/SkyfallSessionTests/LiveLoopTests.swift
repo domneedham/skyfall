@@ -359,4 +359,22 @@ import Testing
         #expect(speculation(harness) == "miss")
         #expect(harness.collector.all.lastProposedAction()?.stage == .vision)
     }
+
+    @Test("A pop-up that stays open is not called done", arguments: ["Close dialog", "Subscribe"])
+    func popupStaysOpen(_ label: String) async throws {
+        let (harness, _) = try harness(elements: screen + [control(label, "AXButton", y: 300)])
+        #expect(try await run(harness, "Close that pop-up") == .cancelled)
+        #expect(statuses(harness).contains { $0.contains("I could not close it") })
+        #expect(!statuses(harness).contains("Done"))
+    }
+
+    @Test("Music the library does not have is said, and nothing else is done")
+    func musicNotInLibrary() async throws {
+        let (harness, _) = try harness()
+        harness.driver.macControls = { _ in "That is not in your Music library." }
+        _ = try await run(harness, "mute")
+        let said = harness.collector.all.map { "\($0)" }.joined()
+        #expect(said.contains("not in your Music library") && !statuses(harness).contains("Done"))
+        #expect(harness.poster.events.isEmpty)
+    }
 }

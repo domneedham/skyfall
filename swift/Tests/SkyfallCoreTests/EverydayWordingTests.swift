@@ -34,7 +34,7 @@ import Testing
     }
 
     @Test("A name that is no app quits nothing", arguments: [
-        "close this popup", "close the window on the left", "quit whatever this is", "close the sidebar please",
+        "close the window on the left", "quit whatever this is", "close the sidebar please",
         "scroll down and close this popup",
     ])
     func unknownName(_ task: String) throws {

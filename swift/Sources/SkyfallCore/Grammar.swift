@@ -33,6 +33,10 @@ public enum Command: Sendable, Equatable {
     case save
     case print
     case press(KeyCombo)
+    /// The Mac's own volume, brightness and playback.
+    case mac(MacControl)
+    /// A browser command by its keymap name ("private_window").
+    case browser(name: String)
     case type(text: String)
     /// Quit, exit, or close with an optional app name ("quit calculator").
     case quitApp(name: String)
@@ -102,14 +106,42 @@ public func parseRequest(_ text: String) -> InstantParse? {
         // An open request keeps its name list: the cascade resolves the names
         // left to right and the first unresolved name becomes the remainder.
         if case .open(let names) = command { return .openList(names: names) }
+        // "Close this tab and open Notes" names no app to quit.
+        if case .quitApp(let name) = command, name.contains(" and ") || name.contains(" then "),
+            let parts = parseCompound(trimmed, lowered: lowered) { return parts }
         return .single(command)
     }
     if let keys = parseKeyList(lowered) { return .compound(keys) }
+    return parseCompound(trimmed, lowered: lowered)
+}
+
+/// "Open a new tab and search for pizza": the command that can run now, and
+/// the rest of the request. Nil when the first part is no plain command.
+func leadingCommand(_ text: String) -> (command: Command, rest: String)? {
+    let trimmed = withoutPoliteOpening(text)
+    let lowered = normalizeGrammarText(trimmed)
+    guard lowered.count <= trimmed.count, quotedString(trimmed) == nil else { return nil }
+    for separator in [" and then ", ", then ", ", and ", " then ", " and "] {
+        let parts = splitCompound(trimmed, lowered: lowered, separator: separator)
+        guard parts.count >= 2, let command = parseSingle(parts[0].0, original: parts[0].1) else { continue }
+        switch command {
+        case .scroll, .zoomIn, .zoomOut, .actualSize, .nextTab, .prevTab, .newTab, .closeTab, .back, .forward,
+             .reload, .newWindow, .closeWindow, .mac, .browser:
+            let rest = parts.dropFirst().map(\.1).joined(separator: separator)
+            // One word is no request: "go back and forth".
+            return words(rest).count >= 2 ? (command, rest) : nil
+        default: return nil
+        }
+    }
+    return nil
+}
+
+private func parseCompound(_ trimmed: String, lowered: String) -> InstantParse? {
     // Compound: every part must parse as a complete command.
     // Separators: " then ", " and ", and ". " (sentence boundary).
     // ". " is safe because URLs don't contain spaces — "amazon.com" has a
     // period but no space after it, so it won't be split.
-    for separator in [" then ", " and ", ". "] {
+    for separator in [" and then ", ", then ", ", and ", " then ", " and ", ". ", ", "] {
         guard lowered.contains(separator) else { continue }
         let parts = splitCompound(trimmed, lowered: lowered, separator: separator)
         guard parts.count >= 2 else { continue }
@@ -154,7 +186,7 @@ private func splitCompound(_ text: String, lowered: String, separator: String) -
         parts.append((String(lowered[searchStart..<range.lowerBound]), headOriginal))
         let consumed = lowered.distance(from: lowered.startIndex, to: range.upperBound)
         searchStart = range.upperBound
-        textStart = text.index(textStart, offsetBy: consumed - headLen, limitedBy: text.endIndex) ?? text.endIndex
+        textStart = text.index(text.startIndex, offsetBy: consumed, limitedBy: text.endIndex) ?? text.endIndex
     }
     parts.append((String(lowered[searchStart...]), String(text[textStart...])))
     return parts
@@ -258,10 +290,17 @@ private func parseCommand(_ lowered: String, original: String) -> Command? {
         }
     }
 
+    // The Mac itself, before any app's shortcut.
+    if let control = parseMacControl(lowered) { return .mac(control) }
+    if let combo = parseEverywhereKeys(lowered) { return .press(combo) }
+    if let name = parseBrowserShortcut(lowered) { return .browser(name: name) }
+
     // Zoom.
     switch lowered {
-    case "zoom in", "zoom in a bit", "bigger", "make it bigger": return .zoomIn
-    case "zoom out", "smaller", "make it smaller": return .zoomOut
+    case "zoom in", "zoom in a bit", "bigger", "make it bigger", "make the text bigger", "make text bigger",
+         "make this bigger", "make the page bigger", "bigger text", "make the font bigger": return .zoomIn
+    case "zoom out", "smaller", "make it smaller", "make the text smaller", "make text smaller",
+         "make this smaller", "make the page smaller", "smaller text", "make the font smaller": return .zoomOut
     case "actual size", "zoom to actual size", "zoom back to actual size", "real size", "100%": return .actualSize
     default: break
     }
@@ -325,8 +364,8 @@ private func parseCommand(_ lowered: String, original: String) -> Command? {
 
     // Find.
     if lowered == "find" { return .find(text: "") }
-    if lowered.hasPrefix("find ") {
-        var rest = String(lowered.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+    if let verb = findVerbs.first(where: { lowered.hasPrefix($0) }) {
+        var rest = String(lowered.dropFirst(verb.count)).trimmingCharacters(in: .whitespaces)
         if rest.hasSuffix(" on this page") {
             rest = String(rest.dropLast(" on this page".count))
         }

@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import Network
+import SkyfallCore
 import SkyfallRemote
 import SkyfallSession
 
@@ -438,6 +440,10 @@ public final class PhoneServer: @unchecked Sendable {
         let snapshot = session.snapshot
         let open = real(session)?.openQuestion == before ? before : nil
         var status = RemoteStatus(snapshot)
+        // Skyfall's own windows are never acted in.
+        if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid() {
+            status.front = front.localizedName
+        }
         status.isLocked = isLocked()
         status.question = withLock {
             guard let open, let shown = RemoteQuestion(snapshot, open) else {
@@ -516,6 +522,9 @@ extension RemoteStatus {
         case .answer, .decline: snapshot.proposedAction?.text
         case .ask: snapshot.proposedAction?.question
         default: snapshot.partialAnswer
+        }
+        if snapshot.proposedAction?.kind == .ask, snapshot.response != nil, let answer {
+            asks = isYesNoQuestion(answer) ? .yesOrNo : .words
         }
         canUndo = snapshot.undoOffer != nil
     }

@@ -1334,6 +1334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .key: return "pressed \(action.keys ?? "the keys")"
         case .open: return "opened \(action.app ?? action.label ?? "the app")"
         case .openURL: return "opened the link"
+        case .mac: return "done"
         case .point: return "pointed at \(action.label ?? "it")"
         case .highlight: return "highlighted the text"
         default: return "done"
