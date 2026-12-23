@@ -4,6 +4,14 @@
 
 - **iPhone remote:** the phone shows which app is in front, and has buttons to answer
   a question. An answer goes on with the request it belongs to.
+- **Ask Claude:** when the model on this Mac is stuck, the card and the phone offer to ask
+  Claude, through the Claude Code you are signed in to; no API key. Or say "ask Claude
+  to …". It gets the text of the front window, so nothing is sent until you choose it.
+  Settings › Models makes it automatic or turns it off. Risky steps by Claude always ask.
+- **Did that work?** When steps were done and Skyfall can't tell whether that was all, it
+  asks, with All good and Not yet on the card and the phone. After All good the same request
+  with the same steps counts as done; undoing it or asking Claude forgets that. Only hashes are
+  kept. "Close YouTube" is done once its tab is closed.
 - **End Session:** in the phone's menu. It stops the running request and stays
   disconnected until you tap Connect and use Face ID.
 - **The Mac itself:** volume, mute, brightness, play, pause and skip, in any app.

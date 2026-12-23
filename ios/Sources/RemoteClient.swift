@@ -517,6 +517,15 @@ final class RemoteClient {
             status.request = "Tidy this up"
             status.answer = "I\u{2019}m not sure what to do about \u{201C}Tidy this up\u{201D}. Can you say it another way?"
             status.asks = .words
+            status.canAskClaude = true
+        } else if demo == "check" {
+            status.phase = .stopped
+            status.request = "Close YouTube"
+            status.answer = "I did \u{201C}press \u{2318}W\u{201D}. Did that work?"
+            status.asks = .yesOrNo
+            status.checksResult = true
+            status.canAskClaude = true
+            status.canUndo = true
         } else if demo == "question" {
             status.phase = .asking
             status.question = RemoteQuestion(

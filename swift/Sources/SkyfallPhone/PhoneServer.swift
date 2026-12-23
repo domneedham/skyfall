@@ -344,6 +344,11 @@ public final class PhoneServer: @unchecked Sendable {
         case .resume: session.resumeLiveRequest()
         case .undo:
             if !session.undoLastAction() { notice("There is nothing to undo.") }
+        case .askClaude:
+            guard !isLocked() else { return notice("The Mac is locked. Unlock it first.") }
+            guard session.snapshot.claude == .offered, session.askClaude() else {
+                return notice("There is nothing to ask Claude about.")
+            }
         case .decline(let id):
             guard let asked = withLock({ asked }), asked.shown.id == id, real.openQuestion == asked.open else {
                 return notice("That question is no longer open.")
@@ -525,7 +530,9 @@ extension RemoteStatus {
         }
         if snapshot.proposedAction?.kind == .ask, snapshot.response != nil, let answer {
             asks = isYesNoQuestion(answer) ? .yesOrNo : .words
+            if isResultCheck(answer) { checksResult = true }
         }
         canUndo = snapshot.undoOffer != nil
+        if snapshot.claude == .offered, snapshot.response != nil { canAskClaude = true }
     }
 }

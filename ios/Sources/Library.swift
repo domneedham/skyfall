@@ -44,6 +44,12 @@ final class Library {
 
     /// Once for each request, however often the Mac reports its end.
     func add(_ past: PastRequest) {
+        // "All good" came after the end.
+        if let index = history.firstIndex(where: { $0.id == past.id }), history[index].outcome != past.outcome {
+            history[index].outcome = past.outcome
+            history[index].detail = past.detail
+            return
+        }
         // Also not again after it was deleted here.
         guard past.id != UserDefaults.standard.string(forKey: "lastPast"), !history.contains(where: { $0.id == past.id })
         else { return }

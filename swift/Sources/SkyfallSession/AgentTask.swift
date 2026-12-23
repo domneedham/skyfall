@@ -478,7 +478,7 @@ extension RealSession {
         ))
     }
 
-    private static func runningApp(named name: String) -> NSRunningApplication? {
+    static func runningApp(named name: String) -> NSRunningApplication? {
         let wanted = name.trimmingCharacters(in: .whitespaces).lowercased()
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         return apps.first { $0.localizedName?.lowercased() == wanted }

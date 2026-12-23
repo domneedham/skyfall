@@ -230,6 +230,26 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(!(try await setup.phone(key: phone.key)).isClosed)
     }
 
+    @Test("Ask Claude shows on the phone when it is offered, and is refused otherwise")
+    func asksClaude() async throws {
+        let setup = try Setup(policy: .always)
+        let phone = try await setup.phone()
+        phone.send(.askClaude)
+        try await eventually("notice") { !phone.notices.isEmpty }
+        #expect(phone.status?.canAskClaude == nil)
+
+        let model = FakeModel()
+        model.routeDecision = RouteDecision(route: .ask, p: 0.95)
+        setup.harness.driver.modelOverride = model
+        setup.harness.driver.claudeHelp = ClaudeHelpSettings(mode: .ask)
+        setup.harness.driver.claudeProvider = { _ in #"{"action":"answer","text":"Claude says hello."}"# }
+        phone.send(.submit(text: "Sort out the thing for tomorrow"))
+        try await eventually("offer") { phone.status?.canAskClaude == true }
+        phone.send(.askClaude)
+        try await eventually("answer") { phone.status?.answer == "Claude says hello." }
+        #expect(phone.status?.canAskClaude == nil)
+    }
+
     @Test("Nothing works before the greeting")
     func greeting() async throws {
         let setup = try Setup(policy: .always)

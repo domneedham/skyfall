@@ -230,8 +230,54 @@ import Testing
     func stuckIsNotDone() async throws {
         let (harness, _) = try harness()
         #expect(try await run(harness, "Make me a note that sings") == .cancelled)
-        #expect(statuses(harness).last?.hasPrefix("Stopped") == true)
-        #expect(harness.collector.all.lastProposedAction()?.kind == .decline)
+        let question = try #require(harness.collector.all.lastProposedAction()?.question)
+        #expect(isResultCheck(question) && isYesNoQuestion(question))
+    }
+
+    @Test("All good finishes the request, and the same steps are enough next time", arguments: ["yes", "All good!", "that worked"])
+    func allGood(_ answer: String) async throws {
+        let (harness, _) = try harness()
+        let request = "Make me a note that sings"
+        #expect(try await run(harness, request) == .cancelled)
+        #expect(harness.driver.replaceRequest(answer))
+        #expect(harness.session.snapshot.response == .completed)
+        #expect(!harness.driver.answerQuestion(yes: true))
+
+        func ended(_ count: Int) async throws -> ResponseStatus? {
+            try await harness.collector.waitUntil {
+                $0.filter { if case .responseDone = $0 { true } else { false } }.count >= count
+            }
+            return harness.session.snapshot.response
+        }
+        // The fixture's first pick needs a poster that has done nothing yet.
+        harness.poster.clear()
+        harness.driver.submitRequest(request)
+        #expect(try await ended(3) == .completed)
+        // Other steps for it, or another request, are not known.
+        #expect(!harness.driver.liveSettings.isKnownResult(goal: request, steps: ["click Share"]))
+        #expect(!harness.driver.liveSettings.isKnownResult(goal: "Make me a note", steps: ["click New Note"]))
+        harness.driver.liveSettings.forgetResult(goal: request)
+        harness.poster.clear()
+        harness.driver.submitRequest(request)
+        #expect(try await ended(4) == .cancelled)
+    }
+
+    @Test("Not yet leaves it unfinished", arguments: ["no", "Not yet.", "it didn't work"])
+    func notYet(_ answer: String) async throws {
+        let (harness, _) = try harness()
+        _ = try await run(harness, "Make me a note that sings")
+        #expect(harness.driver.replaceRequest(answer))
+        #expect(harness.session.snapshot.response == .cancelled)
+        #expect(!harness.driver.liveSettings.isKnownResult(goal: "Make me a note that sings", steps: ["click New Note"]))
+    }
+
+    @Test("Closing a window or tab is all there is to do")
+    func closed() {
+        func finished(_ part: String, _ step: String = "press \u{2318}W") -> Bool {
+            isFinished(part: part, payload: nil, done: [step], appName: "Safari")
+        }
+        #expect(finished("Close YouTube") && finished("close the calendar", "press \u{2318}Q"))
+        #expect(!finished("close all tabs") && !finished("close that pop-up") && !finished("close YouTube", "click File"))
     }
 
     @Test("Done after a click nothing answered is not accepted")

@@ -55,6 +55,8 @@ public struct SessionSnapshot: Sendable {
     public var pauseLatencyMs: Double?
     /// Undo offered after the latest live action; nil hides the undo control.
     public var undoOffer: UndoOffer?
+    /// Whether Claude can be asked about this request, or was.
+    public var claude = ClaudeUse.none
     /// The person closed the finished request's card: it does not linger.
     public var dismissed = false
 
@@ -75,7 +77,7 @@ public struct SessionSnapshot: Sendable {
         guard let responseDoneAt else { return true }
         // A question waits for its answer.
         // An action that was only shown stays while the person finds it.
-        let linger = proposedAction?.kind == .ask ? max(linger, 30) : (shownOnly ? max(linger, 10) : linger)
+        let linger = proposedAction?.kind == .ask || claude == .offered ? max(linger, 30) : (shownOnly ? max(linger, 10) : linger)
         return now.timeIntervalSince(responseDoneAt) < linger
     }
 
@@ -125,6 +127,7 @@ public struct SessionSnapshot: Sendable {
             pausedReason = nil
             pauseLatencyMs = nil
             undoOffer = nil
+            claude = .none
             dismissed = false
         case let .requestedBy(agent):
             requestedBy = agent
@@ -190,6 +193,8 @@ public struct SessionSnapshot: Sendable {
                 pausedReason = nil
                 pauseLatencyMs = nil
             }
+        case let .claude(use):
+            claude = use
         case let .undoOffer(offer):
             undoOffer = offer
         }

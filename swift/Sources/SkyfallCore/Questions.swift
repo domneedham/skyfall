@@ -9,7 +9,26 @@ import Foundation
 // ---------------------------------------------------------------------------
 
 /// A question that yes and no answer. Any other gets no such buttons.
-public func isYesNoQuestion(_ question: String) -> Bool { question.hasPrefix("Did you mean ") }
+public func isYesNoQuestion(_ question: String) -> Bool {
+    question.hasPrefix("Did you mean ") || isResultCheck(question)
+}
+
+private let resultCheck = "Did that work?"
+
+/// Steps were done, and only the person can tell whether that was all.
+public func resultQuestion(_ said: String) -> String { "\(said) \(resultCheck)" }
+public func isResultCheck(_ question: String) -> Bool { question.hasSuffix(resultCheck) }
+
+/// Yes or no to that question, in the words people use for it; nil for
+/// anything else.
+public func resultAnswer(_ text: String) -> Bool? {
+    let said = words(text).joined(separator: " ")
+    if ["all good", "good", "great", "perfect", "done", "all done", "that worked", "it worked", "that did it", "looks good",
+        "it did", "yes it did", "yes that worked", "yes it worked", "thats it", "that s it"].contains(said) { return true }
+    if ["not yet", "not quite", "not done", "it didn t", "it didnt", "that didn t work", "it didn t work", "that didnt work",
+        "it didnt work", "didn t work", "didnt work", "no it didn t", "no it didnt"].contains(said) { return false }
+    return nil
+}
 
 /// For a request nothing fits: a yes would have nothing to act on.
 func unsureQuestion(_ request: String) -> String {

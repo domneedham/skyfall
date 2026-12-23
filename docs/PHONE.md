@@ -23,6 +23,8 @@
 - Both ends must have the same `Remote.version`: update the Mac and the phone together.
 - The screen goes straight to the phone. For use away from home, run Tailscale on both.
 
+- Ask Claude shows only when the Mac offers it. It is the same as the button on the Mac: the text of the front
+  window goes to Anthropic (SECURITY.md). It is refused while the Mac is locked.
 - End Session (in the phone's menu) stops the running request, closes the connection, and stays disconnected,
   also after the app is opened again, until Connect and Face ID. The pairing is kept; Unpair removes it.
 
@@ -43,7 +45,7 @@ not late ones.
   refuse it or end it early; then the connection lasts about 30 seconds. The simulator always refuses.
 - One window: the Mac sends where its windows are, and the phone zooms to the front one in the picture it has
   anyway. Choosing another raises it on the Mac, which needs the same Face ID as the mouse.
-- `defaults write com.domneedham.skyfall.phone demo idle|busy|question|control` in a simulator shows a debug
+- `defaults write com.domneedham.skyfall.phone demo idle|busy|ask|check|question|control` in a simulator shows a debug
   build without a Mac.
 
 ## Files on another drive

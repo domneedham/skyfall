@@ -577,6 +577,7 @@ public struct SkyfallCardView: View {
     public var undo: () -> Void = {}
     public var onStop: () -> Void = {}
     public var onClose: () -> Void = {}
+    var askClaude: () -> Void = {}
     /// The text field covers the bar's status line: the card says it instead.
     var typing = false
 
@@ -654,6 +655,7 @@ public struct SkyfallCardView: View {
             snapshot.proposedAction.map { "\($0.kind)" } ?? "",
             snapshot.permission == nil ? "" : "permission",
             coveredStatus ?? "",
+            snapshot.claude == .offered ? "claude" : "",
             "\(snapshot.confirming) \(snapshot.shownOnly) \(snapshot.steps.isEmpty)",
         ]
     }
@@ -717,6 +719,7 @@ public struct SkyfallCardView: View {
                             : "Shown only. Skyfall did not do this step."
                     )
                 }
+                if snapshot.claude == .offered, snapshot.response != nil { AskClaudeRow(ask: askClaude) }
             }
             .cardPart(1)
             .transition(.opacity)
@@ -776,7 +779,7 @@ public struct SkyfallCardView: View {
                     StopButtonView(onStop: onStop)
                 }
 
-                LocalModelBadgeView()
+                if snapshot.claude == .used { ClaudeBadge() } else { LocalModelBadgeView() }
             }
         }
         .cardPart(3)
@@ -854,6 +857,8 @@ struct ActionBodyView: View {
     var action: ProposedAction?
     var answer: (Bool) -> Void
 
+    private var checksResult: Bool { isResultCheck(action?.question ?? "") }
+
     var body: some View {
         switch action?.kind {
         case .some(.answer):
@@ -872,13 +877,13 @@ struct ActionBodyView: View {
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Button("No") { answer(false) }
+                Button(checksResult ? "Not yet" : "No") { answer(false) }
                     .buttonStyle(.plain)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("Answer no")
+                    .accessibilityLabel(checksResult ? "Not yet" : "Answer no")
                 Button { answer(true) } label: {
-                    Text("Yes")
+                    Text(checksResult ? "All good" : "Yes")
                         .font(.callout.weight(.medium))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
@@ -886,7 +891,7 @@ struct ActionBodyView: View {
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Answer yes")
+                .accessibilityLabel(checksResult ? "All good" : "Answer yes")
             }
         default:
             EmptyView()

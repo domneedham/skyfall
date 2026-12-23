@@ -153,6 +153,9 @@ func isFinished(part: String, payload: String?, done: [String], appName: String?
             || done[typed...].contains { $0.hasPrefix("press ") }
     }
     let partWords = words(part)
+    // The window or tab itself is gone, so nothing on the screen says so.
+    if partWords.first == "close", !isPopupDismissal(part), ["press \u{2318}W", "press \u{2318}Q"].contains(done.last),
+        Set(partWords).isDisjoint(with: ["all", "every", "both", "tabs", "windows"]) { return true }
     if let verb = partWords.first, clickVerbs.contains(verb) {
         let named = partWords.dropFirst().filter { !rankingStopWords.contains($0) && !kindWords.contains($0) }
         if !named.isEmpty {

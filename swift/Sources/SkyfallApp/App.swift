@@ -199,7 +199,7 @@ final class PanelController {
             onResetPosition: { PanelController.resetPositionRequested?() },
             onToggleMic: { PanelController.toggleMicRequested?() }
         )
-        let cardView = SkyfallCardView(
+        var cardView = SkyfallCardView(
             snapshot: SessionSnapshot(),
             confirm: { PanelController.confirmRequested?() },
             permit: { PanelController.permissionAnswered?($0) },
@@ -208,6 +208,7 @@ final class PanelController {
             undo: { PanelController.undoRequested?() },
             onStop: { PanelController.stopRequested?() }
         )
+        cardView.askClaude = { PanelController.claudeRequested?() }
         bar = barView
         barSizer = NSHostingView(rootView: barView)
         barHost = EventForwardingHostingView(rootView: FoldingBarView(
@@ -268,6 +269,7 @@ final class PanelController {
     static var cancelRequested: (() -> Void)?
     static var resumeRequested: (() -> Void)?
     static var undoRequested: (() -> Void)?
+    static var claudeRequested: (() -> Void)?
     static var resetPositionRequested: (() -> Void)?
     static var toggleMicRequested: (() -> Void)?
 
@@ -1048,6 +1050,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PanelController.cancelRequested = { [weak self] in self?.session?.cancelCurrentRequest() }
         PanelController.resumeRequested = { [weak self] in self?.resumeAction() }
         PanelController.undoRequested = { [weak self] in self?.undoAction() }
+        PanelController.claudeRequested = { [weak self] in self?.askClaude() }
         PanelController.resetPositionRequested = { [weak self] in self?.panels.resetHUDPosition() }
         PanelController.toggleMicRequested = { [weak self] in self?.toggleMute() }
         panels.onLayout = { [weak self] in
@@ -1084,6 +1087,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         settings.onPointingChange = { [weak self] pointing in
             (self?.driver as? RealSession)?.pointing = pointing
+        }
+        settings.onClaudeChange = { [weak self] claude in
+            (self?.driver as? RealSession)?.claudeHelp = claude
         }
         settings.onAgentsChange = { [weak self] _ in self?.applyAgentSettings() }
         if !demo {
@@ -1230,6 +1236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Decide while the user is still finishing the sentence.
             real.speculativeDecide = true
             real.pointing = settings.pointing
+            real.claudeHelp = settings.claude
             real.confirmAppLaunches = settings.confirmAppLaunches
             real.confirmRoutineActions = settings.confirmRoutineActions
             real.setVoiceActivation(settings.activation)
@@ -1429,6 +1436,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         session?.answerQuestion(yes: yes)
     }
 
+    private func askClaude() {
+        backToRequest()
+        _ = session?.askClaude()
+    }
+
     private func resumeAction() {
         backToRequest()
         session?.resumeLiveRequest()
@@ -1483,6 +1495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onClose: { [weak self] in self?.closeCard() }
         )
         card.typing = bar.typing
+        card.askClaude = { [weak self] in self?.askClaude() }
         field.showError(snapshot.statusIsError ? snapshot.statusText : nil)
         let pointer = PointerPreviewView.content(of: snapshot).flatMap { content -> PointerPreviewView? in
             // Left in the middle of a line, it would float over another app.

@@ -52,7 +52,7 @@ enum SettingsTab: CaseIterable {
         case .agents: return 640
         case .phone: return 600
         case .privacy: return 270
-        case .models: return 470
+        case .models: return 700
         case .about: return 410
         }
     }
@@ -89,6 +89,9 @@ final class SettingsController {
     var pointing = PointingSettings.load() {
         didSet { pointing.save() }
     }
+    var claude = ClaudeHelpSettings.load() {
+        didSet { claude.save() }
+    }
     var agents = AgentSettings.load() {
         didSet { agents.save() }
     }
@@ -117,6 +120,7 @@ final class SettingsController {
     var onPolicyChange: ((ActingPolicy) -> Void)?
     var onCursorChange: ((CursorLook) -> Void)?
     var onPointingChange: ((PointingSettings) -> Void)?
+    var onClaudeChange: ((ClaudeHelpSettings) -> Void)?
     var onAgentsChange: ((AgentSettings) -> Void)?
     var onCheckForUpdates: (() -> Void)?
     var onActivationChange: ((VoiceActivation) -> Void)?
@@ -224,6 +228,11 @@ final class SettingsController {
                 self.onPointingChange?($0)
                 self.refresh()
             }),
+            claude: Binding(get: { self.claude }, set: {
+                self.claude = $0
+                self.onClaudeChange?($0)
+                self.refresh()
+            }),
             agents: Binding(get: { self.agents }, set: {
                 self.agents = $0
                 self.onAgentsChange?($0)
@@ -309,6 +318,7 @@ private struct SettingsPane: View {
     @Binding var policy: ActingPolicy
     @Binding var cursor: CursorLook
     @Binding var pointing: PointingSettings
+    @Binding var claude: ClaudeHelpSettings
     @Binding var agents: AgentSettings
     let agentsModel: AgentsModel
     let phoneModel: PhoneModel
@@ -366,7 +376,9 @@ private struct SettingsPane: View {
             case .agents: AgentsSections(agents: $agents, model: agentsModel)
             case .phone: PhoneSections(model: phoneModel)
             case .privacy: HistorySections(log: .shared, openHistory: onOpenHistory)
-            case .models: models
+            case .models:
+                models
+                ClaudeSections(claude: $claude)
             case .about: about
             }
         }

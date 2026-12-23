@@ -41,6 +41,9 @@ public protocol SessionDriver: AnyObject {
     func undoLastAction() -> Bool
     /// What to do with an action once it is found.
     func setActingPolicy(_ policy: ActingPolicy)
+    /// Have Claude do the last request, which sends it the text of the window.
+    @discardableResult
+    func askClaude() -> Bool
     /// Answer the pending permission question; allowing needs hardware proof.
     @discardableResult
     func answerPermission(_ answer: PermissionAnswer) -> Bool
@@ -58,6 +61,8 @@ public extension SessionDriver {
     @discardableResult
     func undoLastAction() -> Bool { false }
     func setActingPolicy(_ policy: ActingPolicy) {}
+    @discardableResult
+    func askClaude() -> Bool { false }
     @discardableResult
     func answerPermission(_ answer: PermissionAnswer) -> Bool { false }
 }
@@ -161,6 +166,12 @@ public final class SkyfallSession: @unchecked Sendable {
     /// What to do with an action once it is found.
     public func setActingPolicy(_ policy: ActingPolicy) {
         driver?.setActingPolicy(policy)
+    }
+
+    /// Have Claude do the last request.
+    @discardableResult
+    public func askClaude() -> Bool {
+        driver?.askClaude() ?? false
     }
 
     /// Answer the pending permission question.

@@ -20,6 +20,12 @@ final class RecordingPoster: InputPosting, @unchecked Sendable {
         return stored
     }
 
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        stored = []
+    }
+
     private func add(_ event: String) {
         lock.lock()
         stored.append(event)

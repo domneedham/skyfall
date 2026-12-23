@@ -123,20 +123,27 @@ final class ActiveRequest: @unchecked Sendable {
     let agent: AgentTask?
     /// What is to be done: the request's text, or for an answer the request
     /// that led to the question.
-    var goal: String { choice?.request ?? answered?.goal ?? info.text }
+    var goal: String { help?.goal ?? choice?.request ?? answered?.goal ?? info.text }
+    /// Claude does this one from the start: for what, and what was done before.
+    let help: ClaudeStart?
+    /// Claude names the steps from now on.
+    let helped = CancelFlag()
+    /// Its steps come from someone who reads what others wrote on the screen.
+    var isStrict: Bool { agent != nil || helped.isSet }
     /// The history says who asked.
     var loggedText: String { agent.map { "\($0.client): \(info.text)" } ?? info.text }
 
     init(
         info: RequestInfo, previewOnly: Bool = false, choice: PendingChoice? = nil,
-        answered: (goal: String, app: AppRef)? = nil, agent: AgentTask? = nil
+        answered: (goal: String, app: AppRef)? = nil, agent: AgentTask? = nil, help: ClaudeStart? = nil
     ) {
         self.info = info
+        self.help = help
         self.agent = agent
         self.previewOnly = previewOnly
         self.choice = choice
         self.answered = answered
-        self.currentTaskText = choice?.request ?? answered?.goal ?? info.text
+        self.currentTaskText = help?.goal ?? choice?.request ?? answered?.goal ?? info.text
     }
 
     func withLock<T>(_ body: (ActiveRequest) -> T) -> T {
@@ -144,6 +151,14 @@ final class ActiveRequest: @unchecked Sendable {
         defer { lock.unlock() }
         return body(self)
     }
+}
+
+/// A request that goes to Claude without the local model.
+struct ClaudeStart: Sendable {
+    var goal: String
+    var history: [String] = []
+    /// Why it cannot; said instead.
+    var problem: String?
 }
 
 final class CancelFlag: @unchecked Sendable {
@@ -478,6 +493,16 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         get { withLock { pointingValue } }
         set { withLock { pointingValue = newValue } }
     }
+    /// Whether Claude may be asked when the local model is stuck.
+    public var claudeHelp: ClaudeHelpSettings {
+        get { withLock { claudeHelpValue } }
+        set { withLock { claudeHelpValue = newValue } }
+    }
+    private var claudeHelpValue = ClaudeHelpSettings()
+    /// Answers in Claude's place (tests).
+    var claudeProvider: (@Sendable (ClaudePrompt) async throws -> String)?
+    /// The person's last request, for "ask Claude".
+    private var lastRequest: ClaudeStart?
     /// After "Hey Skyfall" alone, how long the request may take to begin.
     public var wakeWindowMs: Double = 8000
     /// Finds the control under the mouse, and says where the mouse is (tests).
@@ -705,8 +730,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     private var canAct: Bool { actingPolicy != .showOnly }
 
     /// False when the person turned every confirmation off.
-    /// That choice was made for the person's own requests, not for an agent's.
-    private func confirms(_ active: ActiveRequest) -> Bool { actingPolicy != .neverAsk || active.agent != nil }
+    /// That choice was made for the person's own requests, not for an agent's
+    /// or for steps by Claude.
+    private func confirms(_ active: ActiveRequest) -> Bool { actingPolicy != .neverAsk || active.isStrict }
 
     private func send(_ event: SessionEvent) {
         if case .inputLevel = event {} else { agentBox.value?.note(event) }
@@ -1224,7 +1250,11 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             action: "undo: \(label) (\(state.offer.shortcut ?? combo.display))",
             target: state.offer.label, app: state.appName, result: "undone"
         ))
-        withLock { undoState = nil }
+        let undone = withLock { () -> String? in
+            undoState = nil
+            return lastRequest?.goal
+        }
+        if let undone { liveSettings.forgetResult(goal: undone) }
         send(.undoOffer(nil))
         send(.statusText("\(label) — \(state.offer.shortcut ?? combo.display)"))
         return true
@@ -1934,6 +1964,8 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     /// starting a request; false when nothing is pending or it is not an
     /// answer. The test seam (round 10b item 1).
     func consumeAnswer(_ text: String) -> Bool {
+        if let question = withLock({ request == nil ? pendingAsk : nil }), isResultCheck(question),
+            let worked = resultAnswer(text) { return answerQuestion(yes: worked) }
         guard RequestGate.isAnswer(text) else { return false }
         let confirming = withLock({ request })?.withLock { $0.pendingConfirm } ?? false
         let asked = withLock { pendingAsk != nil }
@@ -1958,6 +1990,14 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     /// clicked. Either way the user hears back.
     @discardableResult
     public func answerQuestion(yes: Bool) -> Bool {
+        if let done = withLock({ () -> ClaudeStart? in
+            guard request == nil, let pendingAsk, isResultCheck(pendingAsk) else { return nil }
+            clearQuestionLocked()
+            return lastRequest
+        }) {
+            resultAnswered(yes, for: done)
+            return true
+        }
         let (asked, label, choosing) = withLock { () -> (Bool, String?, Bool) in
             let state = (pendingAsk != nil && request == nil, pendingAskLabel, pendingChoice != nil)
             // "Yes" names none of the controls: that question stays open.
@@ -2071,13 +2111,16 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     }
 
     @discardableResult
-    private func submit(_ text: String, previewOnly: Bool, asWritten: Bool, agent: AgentTask?) -> Bool {
+    private func submit(
+        _ text: String, previewOnly: Bool, asWritten: Bool, agent: AgentTask?, help: ClaudeStart? = nil
+    ) -> Bool {
         let given = agent == nil
             ? SkyfallCore.CustomWords.apply(text.trimmingCharacters(in: .whitespacesAndNewlines)) : text
         let trimmed = asWritten ? given : SkyfallCore.withoutCorrectedPart(given)
         // "Open Notes, actually never mind."
         if trimmed != given, RequestGate.isStop(trimmed) { return false }
         guard !trimmed.isEmpty else { return false }
+        let help = help ?? (asWritten || previewOnly ? nil : claudeRequest(trimmed).map(claudeStart))
         let pointer = asWritten || pointerRequest(for: trimmed) == nil ? nil : pointerNow()
         guard let (active, speculative) = withLock({ () -> (ActiveRequest, SpeculativeJob?)? in
             if request != nil { return nil }
@@ -2086,11 +2129,11 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 info: RequestInfo(id: UUID().uuidString, text: trimmed),
                 previewOnly: previewOnly,
                 // What Skyfall asked, it asked the person.
-                choice: agent == nil && namesChoice(trimmed) ? pendingChoice : nil,
+                choice: agent == nil && help == nil && namesChoice(trimmed) ? pendingChoice : nil,
                 // "Apple Music", after "play Adele" was not understood.
-                answered: agent == nil && pendingChoice == nil && pendingAsk != nil
+                answered: agent == nil && help == nil && pendingChoice == nil && pendingAsk != nil
                     ? pendingGoal.flatMap { goal in appAnswer(trimmed).map { (goal, $0) } } : nil,
-                agent: agent
+                agent: agent, help: help
             )
             if pointer != nil {
                 // Spoken a moment ago: where the mouse was then.
@@ -2104,7 +2147,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             let started = self.timeline ?? UtteranceTimeline(sampleOrigin: audioSamplesProcessed)
             self.timeline = started
             let candidate = speculativeJob
-            let matching = active.choice != nil || active.answered != nil ? nil : candidate.flatMap {
+            let matching = active.choice != nil || active.answered != nil || help != nil ? nil : candidate.flatMap {
                 $0.normalizedText == SkyfallVoice.normalizeText(trimmed) ? $0 : nil
             }
             speculativeJob = nil
@@ -2127,6 +2170,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             if let agent {
                 speculative?.task.cancel()
                 await self?.runAgentStep(active, agent)
+            } else if let help {
+                speculative?.task.cancel()
+                await self?.runWithClaude(active, help)
             } else {
                 await self?.runRequest(active, speculative: speculative)
             }
@@ -2212,13 +2258,17 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
     private func agentRefusal(
         _ action: PlannedAction, active: ActiveRequest, appName: String, pid: Int32
     ) -> String? {
-        guard let agent = active.agent else { return nil }
+        guard active.isStrict else { return nil }
+        let agent = active.agent
         // The time can run out while a question waits.
-        if agent.limits.hasEnded() { return AgentLimits.endedMessage }
+        if let agent, agent.limits.hasEnded() { return AgentLimits.endedMessage }
         guard let app = permissionApp(for: action, expectedName: appName, expectedPid: pid) else { return nil }
         if isOffLimitsForAgents(name: app.name, bundleId: app.bundleId) {
-            return "Coding agents can\u{2019}t use \(app.name) through Skyfall."
+            return agent == nil
+                ? "Claude can\u{2019}t use \(app.name) through Skyfall."
+                : "Coding agents can\u{2019}t use \(app.name) through Skyfall."
         }
+        guard let agent else { return nil }
         return agent.limits.permits(bundleId: app.bundleId) ? nil : agent.limits.appRefusal
     }
 
@@ -2297,6 +2347,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         let (shouldFinish, next) = withLock { () -> (Bool, String?) in
             guard request?.info.id == active.info.id else { return (false, nil) }
             request = nil
+            if active.agent == nil, !active.previewOnly, active.help?.problem == nil {
+                lastRequest = ClaudeStart(goal: active.goal, history: active.withLock { $0.performedSummaries })
+            }
             defer { nextRequest = nil }
             return (true, nextRequest)
         }
@@ -2509,6 +2562,14 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             let step = await firstPlannedStep(active, after: decision, target: target) {
             decision = step
         }
+        if let forSure = stuckness(decision, active: active) {
+            if checkCancelled() { return }
+            if forSure, startClaude(active) {
+                await goOnWithClaude(active, target: target)
+                return
+            }
+            offerClaude(active)
+        }
         // "open Mail and quit" is flagged for its ⌘Q. The live plan asks when it
         // gets to that step, so it does not ask about opening the app too.
         if canAct, !active.previewOnly, case .open? = decision.actions.first {
@@ -2520,7 +2581,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         let cascadeIrreversible = decision.needsConfirmation
             || (decision.actions.first.map {
                 liveActionIsIrreversible(
-                    $0, task: active.goal, frontAppName: target.appName, forAgent: active.agent != nil
+                    $0, task: active.goal, frontAppName: target.appName, forAgent: active.isStrict
                 )
             } ?? false)
         if !decision.needsConfirmation, let firstAction = decision.actions.first {
@@ -2662,6 +2723,8 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         case rateLimited
         /// The request is not finished and the loop cannot continue it.
         case blocked(String)
+        /// The same, because the local model does not know how.
+        case stuck(String)
         case verificationFailed(String)
         case waitingConfirmation
         case failed(String)
@@ -3292,16 +3355,21 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 if let remainder = state.continuation, !remainder.isEmpty {
                     active.withLock { $0.continuationText = nil }
                     if let failure = await beginContinuation(active, text: remainder) {
+                        if startClaude(active) { continue }
+                        offerClaude(active)
                         return failure
                     }
                     continue
                 }
                 if state.followUp {
                     if let outcome = await beginScreenFollowUp(active) {
+                        if case .stuck = outcome, isKnownResult(active) { return .done }
+                        if case .stuck = outcome, startClaude(active) { continue }
                         return outcome
                     }
                     continue
                 }
+                if popupStayed(active), startClaude(active) { continue }
                 return .done
             }
             if state.count >= LIVE_MAX_ACTIONS_PER_REQUEST {
@@ -3341,7 +3409,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 index == 0 ? ($0.planNeedsConfirm, $0.planIrreversible) : (false, false)
             }
             let irreversible = flagged.irreversible || liveActionIsIrreversible(
-                action, task: taskText, frontAppName: expectedName, forAgent: active.agent != nil
+                action, task: taskText, frontAppName: expectedName, forAgent: active.isStrict
             )
             let prefConfirm = flagged.needs || livePrefRequiresConfirmation(action)
             let approved = active.withLock { $0.approvedIndex == index }
@@ -3438,7 +3506,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             send(.performing(ProposedAction(action: action, p: nil, stage: .rule, needsConfirmation: false)))
             let probe = liveScreen()
             var pagePid: pid_t?
-            if active.agent != nil, canOpenPage(action) {
+            if active.isStrict, canOpenPage(action) {
                 pagePid = browserPid(for: action) ?? pid_t(expectedPid)
                 if let pid = pagePid, !probe.watchPage(pid: pid) { pagePid = nil }
             }
@@ -3726,9 +3794,9 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                     failure = "the menu does not offer \(target.label) now"
                 } else {
                     let place = target.isPointed
-                        ? (active.agent == nil ? currentPointed(target) : currentUnnamedField(target))
+                        ? (active.isStrict ? currentUnnamedField(target) : currentPointed(target))
                             .map(Relocation.found) ?? .missing
-                        : active.agent != nil ? relocateExactly(target, in: elements) : relocate(target, in: elements)
+                        : active.isStrict ? relocateExactly(target, in: elements) : relocate(target, in: elements)
                     switch place {
                     case .found(let current):
                         // A click on a switch that changed by itself would
@@ -3838,7 +3906,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 }
             }
             guard await borrowMouse(active, while: goesOn) else { return .interrupted }
-            if active.agent != nil, liveAX, !AXActions.isInView(element, pid: pid_t(pid)) { return Self.outOfView }
+            if active.isStrict, liveAX, !AXActions.isInView(element, pid: pid_t(pid)) { return Self.outOfView }
             if let refusal = coveredRefusal(point, pid: pid, element: element) { return refusal }
             guard input.click(at: point, atOnce: active.agent != nil, while: goesOn) else { return .interrupted }
             return LivePostResult(ok: true, message: "clicked")
@@ -3866,7 +3934,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 return LivePostResult(ok: false, message: "refused to type that command")
             }
             let inserted = liveAX && into.map { AXActions.insert(text, into: $0, pid: pid_t(pid)) } ?? false
-            let forAgent = active.agent != nil && liveAX
+            let forAgent = active.isStrict && liveAX
             /// The Return after it goes to the field that has the focus.
             let submits = forAgent && active.withLock { $0.planIndex + 1 < $0.plan.count }
             if inserted, !submits { return LivePostResult(ok: true, message: "typed") }
@@ -3887,7 +3955,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             guard await borrowMouse(active, while: goesOn) else { return .interrupted }
             let point: CGPoint?
             if let at {
-                if active.agent != nil, liveAX, !AXActions.isInView(at, pid: pid_t(pid)) { return Self.outOfView }
+                if active.isStrict, liveAX, !AXActions.isInView(at, pid: pid_t(pid)) { return Self.outOfView }
                 let c = Self.center(at)
                 point = CGPoint(x: c.x, y: c.y)
             } else {
@@ -4009,7 +4077,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
             } else {
                 ok = NSWorkspace.shared.open(parsed)
             }
-            if ok, active.agent != nil, liveURLOpener == nil { await followBrowser(action, active: active) }
+            if ok, active.isStrict, liveURLOpener == nil { await followBrowser(action, active: active) }
             return LivePostResult(ok: ok, message: ok ? "opened \(url)" : "could not open \(url)")
         case .point, .highlight:
             return LivePostResult(ok: true, message: "shown")
@@ -4251,16 +4319,16 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         case .open(let app):
             return act(.open(app: app))
         case .type(let text, let named):
-            if isDeniedTypedText(text) { return .blocked("I won't type that command.") }
+            if isDeniedTypedText(text) { return .refused("I won't type that command.") }
             if let named {
                 if words(named.label).contains(where: { ["password", "passcode"].contains($0) }) {
-                    return .blocked("Type passwords yourself.")
+                    return .refused("Type passwords yourself.")
                 }
                 return act(.type(text: text, into: named), on: named)
             }
             let live = treeFileOverride == nil && screenProbeOverride == nil
             let focused = focusedFieldProvider.map { $0() } ?? (live ? focusedField() : nil)
-            if focused?.secure == true { return .blocked("Type passwords yourself.") }
+            if focused?.secure == true { return .refused("Type passwords yourself.") }
             let field = typingField(goal: goal, elements: screen.elements, active: active)
             if field == nil, focused?.isTextInput != true {
                 return .blocked("I don't see a field to type in.")
@@ -4321,7 +4389,10 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         let lastStep = snapshot.history.last ?? "the last step"
         send(.statusText("Looking at the screen…"))
         let next: LiveNextStep
-        if let provider = screenFollowUpProvider {
+        let helped = active.helped.isSet
+        if helped {
+            next = await planWithClaude(active)
+        } else if let provider = screenFollowUpProvider {
             next = await provider(snapshot.goal, snapshot.history)
         } else {
             next = await planLiveStep(active, goal: snapshot.goal, history: snapshot.history)
@@ -4331,16 +4402,19 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         let decision: Decision
         switch next {
         case .complete:
-            return snapshot.changed == false
-                ? .blocked("I did \u{201C}\(lastStep)\u{201D}, but the screen did not change.")
+            // Claude was told so, and saw the window.
+            return snapshot.changed == false && !helped
+                ? .stuck("I did \u{201C}\(lastStep)\u{201D}, but the screen did not change.")
                 : .done
         case .blocked(let reason):
+            return .stuck(reason)
+        case .refused(let reason):
             return .blocked(reason)
         case .act(let planned):
             decision = planned
         }
         guard let first = decision.actions.first else {
-            return .blocked("I could not plan the next step.")
+            return .stuck("I could not plan the next step.")
         }
         switch first {
         case .decline(let reason):
@@ -4367,7 +4441,7 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         }
         if let last = snapshot.last, liveActionSignature(first) == last,
             !isRepeatableStep(first) || snapshot.changed == false {
-            return .blocked(
+            return .stuck(
                 "I did \u{201C}\(lastStep)\u{201D} and can't tell what comes next. Check whether it is finished."
             )
         }
@@ -4393,13 +4467,259 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
         return nil
     }
 
+    /// The pop-up that was to be closed is still there.
+    private func popupStayed(_ active: ActiveRequest) -> Bool {
+        !active.helped.isSet && active.withLock { $0.lastStepChanged == false && isPopupDismissal($0.goal) }
+    }
+
+    // MARK: Did that work?
+
+    /// Something was done, and it was more than looking around.
+    private func asksForResult(_ active: ActiveRequest) -> Bool {
+        active.agent == nil && !popupStayed(active) && active.withLock {
+            $0.actionCount > 0 && !$0.performedSummaries.allSatisfy(isExploring)
+        }
+    }
+
+    private func isKnownResult(_ active: ActiveRequest) -> Bool {
+        asksForResult(active) && active.withLock {
+            $0.lastStepChanged != false && liveSettings.isKnownResult(goal: $0.goal, steps: $0.performedSummaries)
+        }
+    }
+
+    private func resultAnswered(_ worked: Bool, for done: ClaudeStart) {
+        if worked {
+            liveSettings.rememberResult(goal: done.goal, steps: done.history)
+            if session?.snapshot.claude == .offered { send(.claude(.none)) }
+            send(.proposedAction(ProposedAction(
+                action: .answer(text: "Good. I\u{2019}ll know next time."), p: nil, stage: .rule, needsConfirmation: false
+            )))
+            send(.statusText("Done"))
+            send(.responseDone(.completed))
+        } else {
+            let reply = "Okay. Say what is still missing."
+            send(.proposedAction(ProposedAction(
+                action: .decline(reason: reply), p: nil, stage: .rule, needsConfirmation: false
+            )))
+            send(.statusText(reply))
+        }
+    }
+
+    // MARK: Claude
+
+    private var claudeCanHelp: Bool {
+        canAct && claudeHelp.mode != .off && (claudeProvider != nil || ClaudeCommand.find() != nil)
+    }
+
+    /// Whether the local model gave up on the request: true when nothing
+    /// but the person's own answer could tell better than Claude.
+    private func stuckness(_ decision: Decision, active: ActiveRequest) -> Bool? {
+        guard canAct, !active.previewOnly, !active.helped.isSet else { return nil }
+        switch decision.actions.first {
+        case nil:
+            return true
+        case .ask(let question):
+            // Which address was meant is only the person's to say.
+            if addressQuestion(active.info.text) != nil { return nil }
+            return twinLabel(inQuestion: question) == nil
+        case .decline where decision.stage == .model && !isDeniedTypedText(active.goal):
+            return true
+        default:
+            return nil
+        }
+    }
+
+    /// Show that Claude can be asked. Nothing is sent by that.
+    private func offerClaude(_ active: ActiveRequest) {
+        if active.agent == nil, !active.previewOnly, !active.helped.isSet, claudeCanHelp { send(.claude(.offered)) }
+    }
+
+    /// Hand a stuck request to Claude, when that was allowed for all of them.
+    private func startClaude(_ active: ActiveRequest) -> Bool {
+        guard active.agent == nil, !active.previewOnly, !active.helped.isSet, !active.cancelled.isSet,
+            claudeHelp.mode == .auto, claudeCanHelp
+        else { return false }
+        active.helped.set()
+        active.withLock {
+            $0.plan = []
+            $0.planIndex = 0
+            $0.continuationText = nil
+            $0.screenFollowUp = true
+            $0.approvedIndex = nil
+        }
+        return true
+    }
+
+    /// What "ask Claude …" starts.
+    private func claudeStart(_ request: ClaudeRequest) -> ClaudeStart {
+        let last = withLock { lastRequest }
+        var start = switch request {
+        case .goal(let goal): ClaudeStart(goal: goal)
+        case .last: last ?? ClaudeStart(
+            goal: "", problem: "Say what Claude should do, for example \u{201C}ask Claude to find my last invoice\u{201D}."
+        )
+        }
+        if claudeHelp.mode == .off {
+            start.problem = "Asking Claude is turned off. You can change that in Settings \u{203A} Models."
+        } else if !canAct {
+            start.problem = "Skyfall is set to show actions only, so it does not ask Claude."
+        } else if !claudeCanHelp {
+            start.problem = "Claude Code is not installed on this Mac."
+        }
+        return start
+    }
+
+    /// The button: the last request again, by Claude.
+    @discardableResult
+    public func askClaude() -> Bool {
+        guard withLock({ request == nil && lastRequest != nil }) else { return false }
+        let start = claudeStart(.last)
+        liveSettings.forgetResult(goal: start.goal)
+        return submit(start.goal, previewOnly: false, asWritten: true, agent: nil, help: start)
+    }
+
+    private func runWithClaude(_ active: ActiveRequest, _ help: ClaudeStart) async {
+        if let problem = help.problem {
+            withLock { sealTimelineLocked(reason: "no-claude", force: true) }
+            fail(active, problem)
+            return
+        }
+        active.helped.set()
+        active.withLock { $0.performedSummaries = help.history }
+        let target = await agentTarget()
+        emitTarget(target)
+        await goOnWithClaude(active, target: target)
+    }
+
+    /// Everything else is as for any request that follows the screen.
+    private func goOnWithClaude(_ active: ActiveRequest, target: TargetInfo) async {
+        // Before any question: the tap is what proves the answer.
+        guard configureLiveTap() else {
+            withLock { sealTimelineLocked(reason: "no-tap", force: true) }
+            fail(active, Self.liveTapUnavailableMessage)
+            return
+        }
+        let generation: Int = active.withLock {
+            $0.plan = []
+            $0.planIndex = 0
+            $0.target = target
+            $0.expectedAppName = target.appName
+            $0.expectedPid = target.pid
+            $0.screenFollowUp = true
+            $0.executing = true
+            $0.executionGeneration += 1
+            return $0.executionGeneration
+        }
+        let outcome = await executeLivePlan(active, generation: generation)
+        await handleLiveOutcome(outcome, active: active)
+    }
+
+    /// The app in front, which a click may have changed. One that was just
+    /// opened may not be there yet; the check before the step waits for it.
+    private func targetForClaude(_ active: ActiveRequest) async -> TargetInfo {
+        var target = await agentTarget()
+        let (name, pid, last) = active.withLock { ($0.expectedAppName ?? "", $0.expectedPid, $0.lastAction) }
+        guard targetOverride == nil, pid > 0, target.pid != pid else { return target }
+        switch last {
+        case .open?, .openURL?:
+            target = TargetInfo(appName: name, pid: pid, location: TargetReader.windowTitle(pid: pid))
+        default:
+            active.withLock {
+                $0.expectedAppName = target.appName
+                $0.expectedPid = target.pid
+            }
+            emitTarget(target)
+        }
+        return target
+    }
+
+    /// The next step by Claude. This is the one place that sends it anything.
+    private func planWithClaude(_ active: ActiveRequest) async -> LiveNextStep {
+        guard claudeCanHelp else { return .refused("Claude can\u{2019}t be asked now.") }
+        let target = await targetForClaude(active)
+        let bundleId = bundleIdentifier(pid: target.pid)
+        if liveSettings.isBlocked(bundleId: bundleId, name: target.appName) {
+            return .refused(Self.blockedMessage(target.appName))
+        }
+        if isSystemPromptShowing() {
+            return .refused("macOS is asking for a password or a permission. Answer it, then try again.")
+        }
+        // Before it is read at all.
+        if let refusal = claudeRefusal(app: target.appName, bundleId: bundleId, window: target.location, items: []) {
+            return .refused(refusal)
+        }
+        guard let screen = await readWindow(target) else { return .refused("I could not read the screen.") }
+        let title = targetOverride == nil ? TargetReader.windowTitle(pid: target.pid) : target.location
+        if let refusal = claudeRefusal(
+            app: target.appName, bundleId: bundleId, window: title, items: screen.reading.items
+        ) { return .refused(refusal) }
+
+        let place = AgentMemory.Place(pid: target.pid, app: target.appName)
+        let controls = AgentMemory()
+        controls.beginLook()
+        var prompt = active.withLock {
+            ClaudePrompt(goal: $0.goal, history: $0.performedSummaries, changed: $0.lastStepChanged, window: "")
+        }
+        prompt.window = agentListing(
+            app: target.appName, window: title, reading: screen.reading, isLoading: screen.isLoading,
+            frame: targetOverride == nil ? workingWindowFrame(pid: target.pid) : nil,
+            id: { controls.id(of: $0, in: place) }
+        )
+        for _ in 0..<2 {
+            if active.cancelled.isSet { return .refused("stopped") }
+            send(.claude(.used))
+            send(.statusText("Asking Claude\u{2026}"))
+            let reply: String
+            do {
+                reply = try await claudeReply(prompt, active: active)
+            } catch {
+                logClaude(active, app: target.appName, result: "no answer")
+                return .blocked((error as? SkyfallError)?.description ?? "Claude could not be asked.")
+            }
+            logClaude(active, app: target.appName, result: "sent the text of the window")
+            func planned(_ actions: [PlannedAction], on element: Element? = nil, asks: Bool = false) -> LiveNextStep {
+                .act(Decision(task: prompt.goal, stage: .model, element: element, needsConfirmation: asks, actions: actions))
+            }
+            switch claudeStep(reply, control: { controls.control($0)?.element }, app: Self.installedApp) {
+            case .act(let actions, let element, let asks): return planned(actions, on: element, asks: asks)
+            case .answer(let text): return planned([.answer(text: text)])
+            case .done: return .complete
+            case .giveUp(let why): return .blocked(why)
+            case .unusable(let why): prompt.problem = why
+            }
+        }
+        return .blocked("Claude did not name a step that Skyfall can do.")
+    }
+
+    private func claudeReply(_ prompt: ClaudePrompt, active: ActiveRequest) async throws -> String {
+        if let claudeProvider { return try await claudeProvider(prompt) }
+        guard let command = ClaudeCommand.find() else { throw SkyfallError("Claude Code is not installed on this Mac.") }
+        return try await ClaudeCommand.run(
+            command, arguments: ClaudeCommand.arguments(system: ClaudePrompt.system, model: claudeHelp.model),
+            input: prompt.text, isCancelled: { active.cancelled.isSet }
+        )
+    }
+
+    /// The history says each time something was sent.
+    private func logClaude(_ active: ActiveRequest, app: String, result: String) {
+        actionLog.record(ActionLogEntry(
+            request: active.loggedText, action: "Ask Claude", target: nil, app: app, result: result
+        ))
+    }
+
+    private static func installedApp(_ name: String) -> AppRef? {
+        if case .found(let app) = AppIndex.shared.resolve(name) { return app }
+        guard let running = runningApp(named: name), let bundleId = running.bundleIdentifier else { return nil }
+        return AppRef(bundleId: bundleId, name: running.localizedName ?? name, url: running.bundleURL?.absoluteString)
+    }
+
     private func handleLiveOutcome(
         _ outcome: LiveRunOutcome, active: ActiveRequest
     ) async {
         switch outcome {
-        case .done where active.withLock({ $0.lastStepChanged == false && isPopupDismissal($0.goal) }):
+        case .done where popupStayed(active):
             await handleLiveOutcome(
-                .blocked("I could not close it. Tap its close button on the picture of the screen."), active: active
+                .stuck("I could not close it. Tap its close button on the picture of the screen."), active: active
             )
         case .done:
             withLock { sealTimelineLocked(reason: "live-done", force: true) }
@@ -4422,6 +4742,27 @@ public final class RealSession: SessionDriver, @unchecked Sendable {
                 question: "I reached the limit of \(LIVE_MAX_ACTIONS_PER_REQUEST) actions for one request. Please make a new request."
             )))
             withLock { sealTimelineLocked(reason: "live-rate-limit", force: true) }
+            finish(active, .cancelled)
+        case .stuck(let reason):
+            offerClaude(active)
+            guard asksForResult(active) else { return await handleLiveOutcome(.blocked(reason), active: active) }
+            let last = active.withLock { $0.performedSummaries.last } ?? ""
+            let said = active.helped.isSet ? reason
+                : active.withLock({ $0.lastStepChanged }) == false
+                    ? "I did \u{201C}\(last)\u{201D}, but the screen did not change." : "I did \u{201C}\(last)\u{201D}."
+            let question = resultQuestion(said)
+            // Not `goal`: an app named next is a new request.
+            withLock {
+                clearQuestionLocked()
+                questionAskedMs = uptimeMs()
+                pendingAsk = question
+            }
+            send(.proposedAction(ProposedAction(
+                action: .ask(question: question), p: nil, stage: .model, needsConfirmation: false
+            )))
+            send(.statusText(question))
+            withLock { sealTimelineLocked(reason: "live-result-check", force: true) }
+            // Not done until the person says so.
             finish(active, .cancelled)
         case .blocked(let reason):
             send(.statusText("Stopped — \(reason)"))

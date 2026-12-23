@@ -1,7 +1,8 @@
 # Security
 
 Skyfall's security story is a boundary, not a service: one Mac, one model,
-and no network use except model downloads and update checks.
+and no network use except model downloads and update checks. This fork adds one
+exception that the person starts: asking Claude, described below.
 
 ## The local-only boundary
 
@@ -16,6 +17,24 @@ and no network use except model downloads and update checks.
   action logs stay on the Mac. In this fork a paired iPhone gets the screen
   over an encrypted link when that is turned on (docs/PHONE.md). The app never appears in its own screen
   captures (both panels are `.sharingType .none`).
+
+## Asking Claude (this fork)
+
+When the local model is stuck, Skyfall can run the installed Claude Code command
+(`ClaudeHelp.swift`). What it is given goes to Anthropic.
+
+- **When:** only after a click on Ask Claude or "ask Claude …" (the default), for every
+  stuck request if Settings › Models says Automatically, or never.
+- **What:** the request, the steps done so far, and the text and control names of the front
+  window, again for each step. That can include what is written in documents and messages.
+  No pictures, no sound. The action history notes each time.
+- **Not sent:** password apps, terminals, System Settings, apps the person blocked, a window
+  with a password field, and one whose app or title sounds like banking. That last one goes by a few
+  words only and can miss.
+- **What comes back** is one step, never a command. Claude runs without tools, settings,
+  servers or project files, in an empty folder, and without API keys. The text of a page could
+  mislead it, so its steps follow the rules for coding agents: risky ones need a click or Face ID even
+  with "Never ask", and so does a web address that could carry text from the screen.
 
 ## Permissions
 

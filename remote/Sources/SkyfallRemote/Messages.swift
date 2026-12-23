@@ -10,6 +10,8 @@ public enum PhoneMessage: Codable, Equatable, Sendable {
     case stop
     case resume
     case undo
+    /// Have Claude do the last request. Only when `canAskClaude`: it sends the window's text.
+    case askClaude
     /// Leave the open question unanswered with a no. Needs no signature:
     /// it can only make less happen.
     case decline(questionID: String)
@@ -179,8 +181,12 @@ public struct RemoteStatus: Codable, Equatable, Sendable {
     public var answer: String?
     /// `answer` is a question back, and this is how to answer it. The answer is a request like any other.
     public var asks: Asks?
+    /// `answer` asks whether what was done is all: yes is "all good".
+    public var checksResult: Bool?
     public var question: RemoteQuestion?
     public var canUndo = false
+    /// The Mac is stuck and offers to ask Claude. Older Macs do not say.
+    public var canAskClaude: Bool?
     /// Nobody can click on a locked Mac.
     public var isLocked = false
 

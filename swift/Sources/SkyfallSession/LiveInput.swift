@@ -1,3 +1,4 @@
+import CryptoKit
 import AppKit
 import ApplicationServices
 import CoreGraphics
@@ -731,6 +732,35 @@ public struct LiveSettings {
             // An older version opened later must not act on a stale switch.
             defaults.set(newValue.actsEverywhere, forKey: Self.liveModeKey)
         }
+    }
+
+    private static let resultsKey = "skyfall.confirmedResults"
+
+    /// Only hashes are kept: neither the request nor what was typed.
+    private static func hash(_ parts: [String]) -> String {
+        SHA256.hash(data: Data(parts.joined(separator: "\u{0}").utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func key(_ goal: String) -> String { hash([words(goal).joined(separator: " ")]) }
+
+    /// The person said that these steps were all there was to do for `goal`.
+    func rememberResult(goal: String, steps: [String]) {
+        var known = defaults.dictionary(forKey: Self.resultsKey) as? [String: String] ?? [:]
+        if known.count >= 500 { known = [:] }
+        known[Self.key(goal)] = Self.hash(steps)
+        defaults.set(known, forKey: Self.resultsKey)
+    }
+
+    func isKnownResult(goal: String, steps: [String]) -> Bool {
+        (defaults.dictionary(forKey: Self.resultsKey) as? [String: String])?[Self.key(goal)] == Self.hash(steps)
+    }
+
+    /// It was undone, or tried again: that was not it after all.
+    func forgetResult(goal: String) {
+        guard var known = defaults.dictionary(forKey: Self.resultsKey) as? [String: String],
+            known.removeValue(forKey: Self.key(goal)) != nil
+        else { return }
+        defaults.set(known, forKey: Self.resultsKey)
     }
 
     /// The apps allowed for good: bundle identifier to name.

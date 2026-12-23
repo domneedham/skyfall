@@ -292,6 +292,8 @@ public enum SessionEvent: Sendable {
     case shownOnly
     /// Live execution paused (reason non-nil) or resumed (nil).
     case livePaused(LivePauseInfo?)
+    /// What the request has to do with Claude, when that changes.
+    case claude(ClaudeUse)
     /// The undo affordance after the latest live action (nil hides it).
     case undoOffer(UndoOffer?)
 }

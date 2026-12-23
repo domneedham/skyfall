@@ -676,8 +676,8 @@ private struct StatusCard: View {
             switch status.asks {
             case .yesOrNo:
                 HStack(spacing: 10) {
-                    Button { client.submit("no") } label: { Text("No").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.white)
-                    Button { client.submit("yes") } label: { Text("Yes").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                    Button { client.submit("no") } label: { Text(status.checksResult == true ? "Not Yet" : "No").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.white)
+                    Button { client.submit("yes") } label: { Text(status.checksResult == true ? "All Good" : "Yes").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                 }
                 .controlSize(.large)
             case .words:
@@ -687,6 +687,17 @@ private struct StatusCard: View {
                         .controlSize(.large)
                 }
             case nil: EmptyView()
+            }
+            if status.canAskClaude == true {
+                Button { client.send(.askClaude) } label: {
+                    Label("Ask Claude", systemImage: "sparkles").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .controlSize(.large)
+                Text("Sends the text of the front window on your Mac to Claude.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             if status.isBusy || status.canUndo {
                 HStack(spacing: 10) {
@@ -721,7 +732,7 @@ private struct StatusCard: View {
 
     @ViewBuilder private var symbol: some View {
         switch status.phase {
-        case .done where status.asks != nil: Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange)
+        case _ where status.asks != nil: Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange)
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .stopped: Image(systemName: "stop.circle.fill").foregroundStyle(.secondary)
         case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)

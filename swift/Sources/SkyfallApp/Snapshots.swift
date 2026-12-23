@@ -87,6 +87,31 @@ enum Snapshots {
             )
         }
 
+        var stuck = SessionSnapshot()
+        stuck.apply(.requestStarted(id: "stuck", text: "Sort out the thing for tomorrow"))
+        stuck.apply(.proposedAction(ProposedAction(
+            action: .ask(question: "I\u{2019}m not sure what to do. Can you say it another way?"), p: nil, stage: .model,
+            needsConfirmation: false
+        )))
+        stuck.apply(.claude(.offered))
+        stuck.apply(.responseDone(.completed))
+        try render(SkyfallCardView(snapshot: stuck).padding(20), to: dir, name: "card-ask-claude")
+        stuck.apply(.proposedAction(ProposedAction(
+            action: .ask(question: resultQuestion("I did \u{201C}press \u{2318}W\u{201D}.")), p: nil, stage: .model,
+            needsConfirmation: false
+        )))
+        try render(SkyfallCardView(snapshot: stuck).padding(20), to: dir, name: "card-did-that-work")
+
+        for dark in [false, true] {
+            try renderInWindow(
+                Form {
+                    ClaudeSections(claude: .constant(ClaudeHelpSettings(mode: dark ? .auto : .ask)), isInstalled: true)
+                }.formStyle(.grouped),
+                size: NSSize(width: SettingsTab.width, height: 480), dark: dark,
+                to: dir, name: "settings-claude-\(dark ? "dark" : "light")"
+            )
+        }
+
         for dark in [false, true] {
             for mode in ListeningSections.modes {
                 try renderInWindow(

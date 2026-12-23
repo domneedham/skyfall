@@ -262,6 +262,8 @@ public enum LiveNextStep: Sendable {
     case complete
     /// It is not, and there is no next step; the reason is shown.
     case blocked(String)
+    /// There is one that Skyfall does not do, whoever plans it.
+    case refused(String)
 }
 
 /// The production screen probe backed by `TreeFreshness`.
