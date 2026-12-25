@@ -6,6 +6,8 @@ packages:
   SkyfallRemote: { path: ../remote }
 settings:
   base:
+    # Apple silicon only: without this, a build for "any simulator" compiles everything twice, once for Intel Macs.
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
     SWIFT_VERSION: "6.0"
     DEVELOPMENT_TEAM: S36RRLUH9L
     CODE_SIGN_STYLE: Automatic
